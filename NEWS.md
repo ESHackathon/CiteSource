@@ -1,4 +1,4 @@
-# CiteSource (development version)
+# CiteSource 1.1.0
 
 ## New features
 
