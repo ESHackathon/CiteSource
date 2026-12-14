@@ -20,6 +20,11 @@ changes (full list in NEWS.md):
 
 0 errors | 0 warnings | 0 notes
 
+The local Windows check gave two notes that come from the local machine: a
+timeout connecting to www.gnu.org (the README license links are valid), and
+example elapsed times over 5 s on a busy machine (CPU time was under 3 s for
+every example).
+
 ## Reverse dependencies
 
 There are no reverse dependencies on CRAN.
