@@ -31,89 +31,107 @@ export(reimport_dedup_candidates)
 export(reimport_ris)
 export(runShiny)
 export(run_shiny)
-importFrom(RecordLinkage,compare.dedup)
-importFrom(RecordLinkage,jarowinkler)
-importFrom(dplyr,across)
-importFrom(dplyr,all_of)
-importFrom(dplyr,anti_join)
-importFrom(dplyr,any_of)
-importFrom(dplyr,arrange)
-importFrom(dplyr,bind_cols)
-importFrom(dplyr,bind_rows)
-importFrom(dplyr,case_when)
-importFrom(dplyr,coalesce)
-importFrom(dplyr,desc)
-importFrom(dplyr,distinct)
-importFrom(dplyr,everything)
-importFrom(dplyr,filter)
-importFrom(dplyr,first)
-importFrom(dplyr,group_by)
-importFrom(dplyr,if_else)
-importFrom(dplyr,last_col)
-importFrom(dplyr,left_join)
-importFrom(dplyr,matches)
-importFrom(dplyr,mutate)
-importFrom(dplyr,n)
-importFrom(dplyr,n_distinct)
-importFrom(dplyr,na_if)
-importFrom(dplyr,pull)
-importFrom(dplyr,relocate)
-importFrom(dplyr,rename)
-importFrom(dplyr,rename_with)
-importFrom(dplyr,right_join)
-importFrom(dplyr,row_number)
-importFrom(dplyr,rowwise)
-importFrom(dplyr,select)
-importFrom(dplyr,slice_head)
-importFrom(dplyr,starts_with)
-importFrom(dplyr,summarise)
-importFrom(dplyr,transmute)
-importFrom(dplyr,ungroup)
-importFrom(gt,cell_borders)
-importFrom(gt,cell_text)
-importFrom(gt,cells_body)
-importFrom(gt,cells_column_labels)
-importFrom(gt,cells_column_spanners)
-importFrom(gt,cols_align)
-importFrom(gt,cols_label)
-importFrom(gt,fmt_number)
-importFrom(gt,fmt_percent)
-importFrom(gt,gt)
-importFrom(gt,md)
-importFrom(gt,px)
-importFrom(gt,sub_missing)
-importFrom(gt,tab_footnote)
-importFrom(gt,tab_header)
-importFrom(gt,tab_options)
-importFrom(gt,tab_source_note)
-importFrom(gt,tab_spanner_delim)
-importFrom(gt,tab_style)
-importFrom(igraph,components)
-importFrom(igraph,graph_from_data_frame)
+importFrom(RecordLinkage,
+  compare.dedup,
+  jarowinkler
+)
+importFrom(dplyr,
+  across,
+  all_of,
+  anti_join,
+  any_of,
+  arrange,
+  bind_cols,
+  bind_rows,
+  case_when,
+  coalesce,
+  desc,
+  distinct,
+  everything,
+  filter,
+  first,
+  group_by,
+  if_else,
+  last_col,
+  left_join,
+  matches,
+  mutate,
+  n,
+  n_distinct,
+  na_if,
+  pull,
+  relocate,
+  rename,
+  rename_with,
+  right_join,
+  row_number,
+  rowwise,
+  select,
+  slice_head,
+  starts_with,
+  summarise,
+  transmute,
+  ungroup
+)
+importFrom(gt,
+  cell_borders,
+  cell_text,
+  cells_body,
+  cells_column_labels,
+  cells_column_spanners,
+  cols_align,
+  cols_label,
+  fmt_number,
+  fmt_percent,
+  gt,
+  md,
+  px,
+  sub_missing,
+  tab_footnote,
+  tab_header,
+  tab_options,
+  tab_source_note,
+  tab_spanner_delim,
+  tab_style
+)
+importFrom(igraph,
+  components,
+  graph_from_data_frame
+)
 importFrom(parallelly,availableCores)
-importFrom(rlang,":=")
-importFrom(rlang,.data)
-importFrom(rlang,as_name)
-importFrom(rlang,enquo)
-importFrom(rlang,inform)
-importFrom(rlang,is_installed)
-importFrom(rlang,quo_is_null)
-importFrom(rlang,sym)
-importFrom(scales,percent)
-importFrom(scales,trans_format)
-importFrom(stats,na.omit)
-importFrom(stats,xtabs)
-importFrom(tidyr,fill)
-importFrom(tidyr,pivot_longer)
-importFrom(tidyr,pivot_wider)
-importFrom(tidyr,replace_na)
-importFrom(tidyr,separate)
-importFrom(tidyr,separate_rows)
-importFrom(tidyr,unite)
+importFrom(rlang,
+  ":=",
+  .data,
+  as_name,
+  enquo,
+  inform,
+  is_installed,
+  quo_is_null,
+  sym
+)
+importFrom(scales,
+  percent,
+  trans_format
+)
+importFrom(stats,
+  na.omit,
+  xtabs
+)
+importFrom(tidyr,
+  fill,
+  pivot_longer,
+  pivot_wider,
+  replace_na,
+  separate,
+  separate_rows,
+  unite
+)
 importFrom(tidyselect,where)
 importFrom(utf8,utf8_encode)
-importFrom(utils,head)
-importFrom(utils,menu)
-importFrom(utils,read.table)
-importFrom(utils,tail)
-importFrom(utils,write.table)
+importFrom(utils,
+  head,
+  menu,
+  read.table,
+  tail,
+  write.table
+)
