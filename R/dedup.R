@@ -2,6 +2,9 @@
 #'
 #' Deduplicates citation data. Duplicates are assumed to be published in the
 #' same journal, so pre-prints vs. their published versions will not be merged.
+#' Records with different DOIs (e.g. Part I and Part II of a study) are never
+#' merged automatically; when they look alike, `manual = TRUE` returns them in
+#' `$manual_dedup` for review.
 #'
 #' @export
 #' @importFrom RecordLinkage compare.dedup jarowinkler
