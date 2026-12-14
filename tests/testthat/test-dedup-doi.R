@@ -1,0 +1,124 @@
+# Records with different DOIs must never be merged automatically (#264).
+
+companion <- function(src, part, pages, doi, abstract = NA_character_) {
+  data.frame(
+    author = "Silva, J. and Costa, M. and Pereira, A. and Souza, R.",
+    title = paste0("Cancer incidence in a linked cohort, 2005-2020: ", part),
+    year = "2024", journal = "Cancer Epidemiology", abstract = abstract, doi = doi,
+    number = "2", pages = pages, volume = "88", issn = "1877-7821",
+    cite_source = src, cite_label = "search", cite_string = NA_character_,
+    stringsAsFactors = FALSE
+  )
+}
+
+# A genuine cross-database duplicate, so runs also have an automatic merge
+fisheries <- function() {
+  data.frame(
+    author = "Lee, K.", title = "Unrelated paper on fisheries", year = "2019",
+    journal = "Fish Biology", abstract = NA_character_, doi = "10.1000/fish.1",
+    number = NA_character_, pages = "1-10", volume = "5", issn = NA_character_,
+    cite_source = c("Scopus", "WoS"), cite_label = "search", cite_string = NA_character_,
+    stringsAsFactors = FALSE
+  )
+}
+
+part1 <- "Part I. Design and denominators"
+part2 <- "Part II. Results and interpretation"
+doi1  <- "10.1016/j.canep.2024.102501"
+doi2  <- "10.1016/j.canep.2024.102502"
+shared_background <- paste(
+  "Background: Population-based cancer registries are essential for monitoring",
+  "cancer burden, yet linked cohorts remain rare. We assembled a linked cohort of",
+  "1.2 million adults followed between 2005 and 2020 using hospital and census records."
+)
+
+run_dedup <- function(x) {
+  suppressWarnings(suppressMessages(dedup_citations(x, manual = TRUE)))
+}
+
+# Record ids (assigned 1001, 1002, ... in input order) that ended up in one record
+merged_with <- function(res, id) {
+  hit <- vapply(strsplit(res$unique$record_ids, ",\\s*"), function(x) id %in% x, logical(1))
+  strsplit(res$unique$record_ids[hit], ",\\s*")[[1]]
+}
+
+test_that("DOIs are compared on their 10.xxxx core", {
+  expect_false(dois_differ("https://doi.org/10.1000/ABC", "10.1000/abc."))
+  expect_false(dois_differ("10.1000/abc [doi]", "doi:10.1000/ABC"))
+  expect_false(dois_differ("10.1037//0022-3514.83.3.606", "10.1037/0022-3514.83.3.606"))
+  expect_false(dois_differ("10.1659/0276-4741(2002)022[0056:PAIOLU]2.0.CO;2",
+                           "10.1659/0276-4741(2002)022 [ 0056:PAIOLU]2.0.CO;2"))
+  expect_true(dois_differ("10.1000/abc.1", "10.1000/abc.2"))
+  expect_false(dois_differ(NA, "10.1000/abc"))
+  expect_false(dois_differ("", "10.1000/abc"))
+})
+
+test_that("companion articles with different DOIs go to review instead of merging", {
+  raw <- rbind(
+    companion("Embase", part1, "101-112", doi1, paste(shared_background, "This paper describes the design.")),
+    companion("PubMed", part2, "113-125", doi2, paste(shared_background, "This paper reports the results.")),
+    fisheries()
+  )
+  res <- run_dedup(raw)
+
+  expect_equal(nrow(res$unique), 3)
+  expect_setequal(merged_with(res, "1001"), "1001")
+  expect_true(any(grepl("Part II", res$unique$title)))
+  expect_false(any(res$auto_pairs$record_id1 %in% c("1001", "1002") &
+                     res$auto_pairs$record_id2 %in% c("1001", "1002")))
+  expect_equal(nrow(res$manual_dedup), 1)
+  expect_setequal(c(res$manual_dedup$record_id1, res$manual_dedup$record_id2), c("1001", "1002"))
+})
+
+test_that("a copy without a DOI cannot link two different DOIs into one record", {
+  raw <- rbind(
+    companion("Embase", part1, "101-112", doi1),
+    companion("WoS",    part1, "101-112", NA),
+    companion("PubMed", part2, "113-125", doi2),
+    fisheries()
+  )
+  res <- run_dedup(raw)
+
+  expect_false("1003" %in% merged_with(res, "1001"))
+  expect_true(any(grepl("Part II", res$unique$title)))
+  review_ids <- c(res$manual_dedup$record_id1, res$manual_dedup$record_id2)
+  expect_true(all(c("1001", "1002", "1003") %in% review_ids))
+})
+
+test_that("the same DOI written differently still merges automatically", {
+  raw <- rbind(
+    companion("Embase", part1, "101-112", paste0("https://doi.org/", doi1)),
+    companion("PubMed", part1, "101-112", paste0(toupper(doi1), ".")),
+    companion("WoS",    part1, "101-112", paste(doi1, "[doi]")),
+    fisheries()
+  )
+  res <- run_dedup(raw)
+
+  expect_equal(nrow(res$unique), 2)
+  expect_setequal(merged_with(res, "1001"), c("1001", "1002", "1003"))
+})
+
+test_that("a duplicate without a DOI still merges automatically", {
+  raw <- rbind(
+    companion("Embase", part1, "101-112", doi1),
+    companion("WoS",    part1, "101-112", NA),
+    fisheries()
+  )
+  res <- run_dedup(raw)
+
+  expect_equal(nrow(res$unique), 2)
+  expect_setequal(merged_with(res, "1001"), c("1001", "1002"))
+})
+
+test_that("review candidates are returned when nothing merges automatically", {
+  raw <- rbind(
+    companion("Embase", part1, "101-112", doi1),
+    companion("PubMed", part2, "113-125", doi2),
+    fisheries()[1, ]
+  )
+  res <- run_dedup(raw)
+
+  expect_equal(nrow(res$unique), 3)
+  expect_equal(nrow(res$manual_dedup), 1)
+  expect_true(all(c("duplicate_id.x", "duplicate_id.y") %in% names(res$manual_dedup)))
+})
