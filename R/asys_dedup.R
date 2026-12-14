@@ -213,12 +213,14 @@ match_citations <- function(formatted_citations) {
 
 # ---- DOI conflict checks (CiteSource addition, not in upstream ASySD) --------
 
-#' Uppercase `10.xxxx/...` core of a DOI, ignoring URL prefixes, "[doi]" tags,
-#' spaces, a doubled slash and trailing punctuation.
+#' Uppercase `10.xxxx/...` core of a DOI, ignoring URL prefixes and escapes,
+#' "[doi]" tags, spaces, a doubled slash and trailing punctuation.
 #' @noRd
 normalise_doi <- function(doi) {
   doi <- toupper(as.character(doi))
   doi[is.na(doi)] <- ""
+  escapes <- c("%28" = "(", "%29" = ")", "%2F" = "/")
+  for (e in names(escapes)) doi <- gsub(e, escapes[[e]], doi, fixed = TRUE)
   doi <- sub("\\[(DOI)?\\][[:space:]]*$", "", doi)
   doi <- gsub("[[:space:]]+", "", doi)
   found <- regexpr("10\\.[0-9]{4,9}/.+", doi)
@@ -240,12 +242,12 @@ dois_differ <- function(doi1, doi2) {
 #' Flags true pairs that chain two different DOIs into one group through records
 #' without a DOI (A [x] - B [none] - C [y]); only same-DOI links in such a group are kept.
 #' @noRd
-doi_bridge_pairs <- function(true_pairs) {
+doi_bridge_pairs <- function(true_pairs, dois) {
   if (nrow(true_pairs) == 0) return(logical(0))
   ids1 <- as.character(true_pairs$record_id1)
   ids2 <- as.character(true_pairs$record_id2)
-  doi1 <- normalise_doi(true_pairs$doi1)
-  doi2 <- normalise_doi(true_pairs$doi2)
+  doi1 <- normalise_doi(dois[ids1])
+  doi2 <- normalise_doi(dois[ids2])
 
   g     <- igraph::graph_from_data_frame(data.frame(ids1, ids2), directed = FALSE)
   group <- igraph::components(g)$membership
@@ -258,8 +260,10 @@ doi_bridge_pairs <- function(true_pairs) {
   unname(group[ids1]) %in% conflicted & !same_doi
 }
 
+#' @param dois Imported DOIs named by record_id. format_citations() strips "DOI"
+#'   even inside a suffix, so its DOIs can't be used to tell DOIs apart.
 #' @noRd
-identify_true_matches <- function(pairs) {
+identify_true_matches <- function(pairs, dois) {
 
   true_pairs <- pairs |>
     dplyr::filter(
@@ -290,7 +294,8 @@ identify_true_matches <- function(pairs) {
 
   # Two different DOIs mean two different papers (e.g. companion Part I / Part II
   # articles), however similar the rest is: send these to manual review instead.
-  doi_conflict <- dois_differ(true_pairs$doi1, true_pairs$doi2)
+  doi_conflict <- dois_differ(dois[as.character(true_pairs$record_id1)],
+                              dois[as.character(true_pairs$record_id2)])
   true_pairs_mismatch_doi <- true_pairs[doi_conflict, ]
   true_pairs <- unique(true_pairs[!doi_conflict, ])
 
@@ -305,7 +310,7 @@ identify_true_matches <- function(pairs) {
   year_mismatch_major <- year_mismatch[!rownames(year_mismatch) %in% rownames(year_mismatch_minor), ]
   true_pairs <- unique(true_pairs[!rownames(true_pairs) %in% rownames(year_mismatch_major), ])
 
-  doi_bridge <- doi_bridge_pairs(true_pairs)
+  doi_bridge <- doi_bridge_pairs(true_pairs, dois)
   true_pairs_doi_bridge <- true_pairs[doi_bridge, ]
   true_pairs <- true_pairs[!doi_bridge, ]
 
@@ -657,7 +662,9 @@ asys_dedup_citations <- function(raw_citations, manual_dedup = TRUE,
         return(res)
       }
 
-      pair_types <- identify_true_matches(pairs)
+      pair_types <- identify_true_matches(
+        pairs, stats::setNames(ordered_citations$doi, ordered_citations$record_id)
+      )
       true_pairs <- pair_types$true_pairs
       shiny::incProgress(0.5)
 
@@ -750,7 +757,9 @@ asys_dedup_citations <- function(raw_citations, manual_dedup = TRUE,
       return(res)
     }
 
-    pair_types <- identify_true_matches(pairs)
+    pair_types <- identify_true_matches(
+      pairs, stats::setNames(ordered_citations$doi, ordered_citations$record_id)
+    )
     true_pairs <- pair_types$true_pairs
 
     if (is.null(true_pairs) || length(true_pairs$record_id1) == 0) {

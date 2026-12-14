@@ -49,6 +49,8 @@ test_that("DOIs are compared on their 10.xxxx core", {
   expect_false(dois_differ("10.1659/0276-4741(2002)022[0056:PAIOLU]2.0.CO;2",
                            "10.1659/0276-4741(2002)022 [ 0056:PAIOLU]2.0.CO;2"))
   expect_true(dois_differ("10.1000/abc.1", "10.1000/abc.2"))
+  expect_true(dois_differ("10.1000/doi123", "10.1000/123"))
+  expect_false(dois_differ("10.1000/%28abc%29", "10.1000/(ABC)"))
   expect_false(dois_differ(NA, "10.1000/abc"))
   expect_false(dois_differ("", "10.1000/abc"))
 })
@@ -68,6 +70,18 @@ test_that("companion articles with different DOIs go to review instead of mergin
                      res$auto_pairs$record_id2 %in% c("1001", "1002")))
   expect_equal(nrow(res$manual_dedup), 1)
   expect_setequal(c(res$manual_dedup$record_id1, res$manual_dedup$record_id2), c("1001", "1002"))
+})
+
+test_that("DOIs that differ only by 'doi' inside the suffix are not merged", {
+  raw <- rbind(
+    companion("Embase", part1, "101-112", "10.1000/doi123"),
+    companion("PubMed", part1, "101-112", "10.1000/123"),
+    fisheries()
+  )
+  res <- run_dedup(raw)
+
+  expect_equal(nrow(res$unique), 3)
+  expect_equal(nrow(res$manual_dedup), 1)
 })
 
 test_that("a copy without a DOI cannot link two different DOIs into one record", {

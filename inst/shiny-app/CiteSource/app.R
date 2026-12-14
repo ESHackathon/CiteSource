@@ -1777,6 +1777,22 @@ server <- function(input, output, session) {
     drop_pending_pairs(rows)
   }
 
+  # Pairs reference duplicate_ids, which change when records merge: point them at
+  # the surviving record. keep = FALSE where both ends are now one record.
+  follow_merges <- function(pairs) {
+    u <- rv$latest_unique
+    if (nrow(pairs) == 0 || !all(c("duplicate_id.x", "duplicate_id.y") %in% names(pairs)) ||
+        !all(c("duplicate_id", "record_ids") %in% names(u)))
+      return(list(pairs = pairs, keep = rep(TRUE, nrow(pairs))))
+    ids <- strsplit(as.character(u$record_ids), ",\\s*")
+    to  <- stats::setNames(rep(as.character(u$duplicate_id), lengths(ids)), trimws(unlist(ids)))
+    to[as.character(u$duplicate_id)] <- as.character(u$duplicate_id)
+    remap <- function(v) { v <- as.character(v); m <- unname(to[v]); ifelse(is.na(m), v, m) }
+    pairs$duplicate_id.x <- remap(pairs$duplicate_id.x)
+    pairs$duplicate_id.y <- remap(pairs$duplicate_id.y)
+    list(pairs = pairs, keep = pairs$duplicate_id.x != pairs$duplicate_id.y)
+  }
+
   apply_field_preferences <- function(merged_data, pairs_removed, original_unique) {
     if (nrow(pairs_removed) == 0) return(merged_data)
     id_col <- if ("record_id" %in% names(merged_data)) "record_id" else
@@ -1830,6 +1846,13 @@ server <- function(input, output, session) {
     after <- CiteSource::dedup_citations_add_manual(rv$latest_unique, additional_pairs = new_removed)
     after <- apply_field_preferences(after, new_removed, rv$latest_unique)
     rv$latest_unique <- after
+    moved <- follow_merges(rv$pairs_to_check)
+    rv$pairs_to_check <- moved$pairs
+    if (any(!moved$keep)) drop_pending_pairs(which(!moved$keep))
+    rv$not_duplicate_batches <- Filter(function(b) nrow(b) > 0, lapply(rv$not_duplicate_batches, function(b) {
+      moved <- follow_merges(b)
+      moved$pairs[moved$keep, , drop = FALSE]
+    }))
     show_toastr("Manual deduplication complete",
                 paste("Removed", nrow(new_removed), "duplicate pair(s)."), type = "success")
   })
@@ -1871,6 +1894,11 @@ server <- function(input, output, session) {
                       length(input$manual_dedup_dt_rows_selected) > 0)
     shinyjs::toggle("manualdedup_undo", condition = length(rv$not_duplicate_batches) > 0)
   })
+  # Keep the card position valid when pairs leave the list from either view
+  observe({
+    n <- nrow(filtered_pairs())
+    if (n > 0 && shiny::isolate(rv$current_pair_index) > n) rv$current_pair_index <- n
+  }, priority = 10)
 
   # --- Card view similarity helpers ---
   calculate_similarity <- function(pair_row) {
