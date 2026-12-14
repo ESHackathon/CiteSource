@@ -1,3 +1,34 @@
+# CiteSource (development version)
+
+## Bug fixes
+
+- `dedup_citations()` no longer merges records with different DOIs
+  automatically (#264). Companion articles such as Part I and Part II of a
+  study were merged when their titles and abstracts were very similar, or when
+  a copy without a DOI linked them. These pairs are now returned in
+  `$manual_dedup` for review. DOIs are compared after removing URL prefixes,
+  case and trailing punctuation, so the same DOI written differently still
+  merges.
+- `dedup_citations(manual = TRUE)` now returns review candidates even when no
+  automatic duplicates are found, and `dedup_citations_add_manual()` can merge
+  them into that set. `$manual_dedup` used to come back empty in that case,
+  which could also happen when adding a small update search with
+  `dedup_citations_add_sources()`.
+- Shiny app: "Not Duplicate" in the card view now records the decision (#262).
+  The pair leaves the review list, is left out of the candidate-pairs export,
+  and no longer stops the citations export from being marked
+  `manual_dedup_complete`. Table View has a new "Mark Selected as Not
+  Duplicates" button, and "Undo Not Duplicate" brings back the last pair(s)
+  cleared.
+- Shiny app: field choices made with "Use This" no longer carry over to a
+  different pair after other pairs are merged, or to a newly loaded set of
+  candidate pairs.
+- Shiny app: pairs still waiting for review, and pairs brought back with Undo,
+  now follow records merged in the meantime, so merging them later works. They
+  used to point at the merged-away record and were dropped without merging.
+- Shiny app: the card view draws each pair once. It used to draw every new pair
+  twice, which logged "unexpected state" errors in the browser console.
+
 # CiteSource 1.0.0
 
 First stable release, following acceptance on CRAN.

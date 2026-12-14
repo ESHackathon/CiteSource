@@ -25,6 +25,9 @@ with confirmed manual pairs to build a full provenance log).
 \description{
 Deduplicates citation data. Duplicates are assumed to be published in the
 same journal, so pre-prints vs. their published versions will not be merged.
+Records with different DOIs (e.g. Part I and Part II of a study) are never
+merged automatically; when they look alike, \code{manual = TRUE} returns them in
+\verb{$manual_dedup} for review.
 }
 \examples{
 # Load example data from the package
