@@ -214,13 +214,14 @@ match_citations <- function(formatted_citations) {
 # ---- DOI conflict checks (CiteSource addition, not in upstream ASySD) --------
 
 #' Uppercase `10.xxxx/...` core of a DOI, ignoring URL prefixes and escapes,
-#' "[doi]" tags, spaces, a doubled slash and trailing punctuation.
+#' "[doi]" tags, spaces, a doubled slash and trailing punctuation. "NA" counts as missing.
 #' @noRd
 normalise_doi <- function(doi) {
-  doi <- toupper(as.character(doi))
-  doi[is.na(doi)] <- ""
-  escapes <- c("%28" = "(", "%29" = ")", "%2F" = "/")
-  for (e in names(escapes)) doi <- gsub(e, escapes[[e]], doi, fixed = TRUE)
+  doi <- as.character(doi)
+  doi[is.na(doi) | trimws(doi) == "NA"] <- ""
+  doi <- vapply(doi, function(x) tryCatch(utils::URLdecode(x), warning = function(w) x, error = function(e) x),
+                character(1), USE.NAMES = FALSE)
+  doi <- toupper(doi)
   doi <- sub("\\[(DOI)?\\][[:space:]]*$", "", doi)
   doi <- gsub("[[:space:]]+", "", doi)
   found <- regexpr("10\\.[0-9]{4,9}/.+", doi)
@@ -826,10 +827,12 @@ asys_dedup_citations_add_manual <- function(unique_citations, merge_citations = 
     }
   }
 
-  # Sets returned when nothing merged automatically still carry record_id
+  # Sets returned when nothing merged automatically still carry record_id and the
+  # input column types; merged records are all character
   unique_citations <- unique_citations |>
     dplyr::select(-dplyr::any_of("record_id")) |>
-    dplyr::rename(record_id = duplicate_id)
+    dplyr::rename(record_id = duplicate_id) |>
+    dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
 
   # Only reprocess records actually involved in the new manual pairs.
   # Unaffected records are already in their final merged state and can be

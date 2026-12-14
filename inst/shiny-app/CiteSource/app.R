@@ -1810,6 +1810,11 @@ server <- function(input, output, session) {
         if (is.null(id1)) id1 <- NA; if (is.null(id2)) id2 <- NA
         target_row <- which(merged_data[[id_col]] == id1)
         if (length(target_row) == 0) target_row <- which(merged_data[[id_col]] == id2)
+        # The surviving record may carry neither id as its duplicate_id
+        if (length(target_row) == 0 && "record_ids" %in% names(merged_data)) {
+          members <- strsplit(as.character(merged_data$record_ids), ",\\s*")
+          target_row <- which(vapply(members, function(m) any(c(id1, id2) %in% trimws(m)), logical(1)))
+        }
         if (length(target_row) > 0) {
           for (field in names(prefs)) {
             source_col <- paste0(field, if (prefs[[field]] == "A") "1" else "2")

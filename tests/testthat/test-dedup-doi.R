@@ -51,6 +51,11 @@ test_that("DOIs are compared on their 10.xxxx core", {
   expect_true(dois_differ("10.1000/abc.1", "10.1000/abc.2"))
   expect_true(dois_differ("10.1000/doi123", "10.1000/123"))
   expect_false(dois_differ("10.1000/%28abc%29", "10.1000/(ABC)"))
+  expect_false(dois_differ(
+    "https://doi.org/10.1002%2F%28SICI%291097-0258%2819980430%2917%3A8%3C857%3A%3AAID-SIM777%3E3.0.CO%3B2-E",
+    "10.1002/(SICI)1097-0258(19980430)17:8<857::AID-SIM777>3.0.CO;2-E"
+  ))
+  expect_false(dois_differ("NA", "10.1000/abc"))
   expect_false(dois_differ(NA, "10.1000/abc"))
   expect_false(dois_differ("", "10.1000/abc"))
 })
@@ -135,4 +140,17 @@ test_that("review candidates are returned when nothing merges automatically", {
   expect_equal(nrow(res$unique), 3)
   expect_equal(nrow(res$manual_dedup), 1)
   expect_true(all(c("duplicate_id.x", "duplicate_id.y") %in% names(res$manual_dedup)))
+})
+
+test_that("a confirmed pair merges when nothing merged automatically, even with numeric years", {
+  raw <- rbind(
+    companion("Embase", part1, "101-112", doi1),
+    companion("PubMed", part2, "113-125", doi2),
+    fisheries()[1, ]
+  )
+  raw$year <- as.numeric(raw$year)
+  res <- run_dedup(raw)
+
+  merged <- suppressWarnings(suppressMessages(dedup_citations_add_manual(res$unique, res$manual_dedup)))
+  expect_equal(nrow(merged), 2)
 })

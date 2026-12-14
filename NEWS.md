@@ -23,6 +23,9 @@
 - Shiny app: field choices made with "Use This" no longer carry over to a
   different pair after other pairs are merged, or to a newly loaded set of
   candidate pairs.
+- Shiny app: pairs still waiting for review, and pairs brought back with Undo,
+  now follow records merged in the meantime, so merging them later works. They
+  used to point at the merged-away record and were dropped without merging.
 - Shiny app: the card view draws each pair once. It used to draw every new pair
   twice, which logged "unexpected state" errors in the browser console.
 
