@@ -1724,10 +1724,10 @@ server <- function(input, output, session) {
   
   # --- Card view helpers ---
 
+  # Called while the card renders, so it must not write to rv
   get_pair_preferences <- function(pair_row_idx) {
-    key <- as.character(pair_row_idx)
-    if (!key %in% names(rv$field_preferences)) rv$field_preferences[[key]] <- list()
-    rv$field_preferences[[key]]
+    prefs <- rv$field_preferences[[as.character(pair_row_idx)]]
+    if (is.null(prefs)) list() else prefs
   }
 
   set_field_preference <- function(pair_row_idx, field, preference) {

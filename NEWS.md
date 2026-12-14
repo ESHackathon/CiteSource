@@ -23,6 +23,8 @@
 - Shiny app: field choices made with "Use This" no longer carry over to a
   different pair after other pairs are merged, or to a newly loaded set of
   candidate pairs.
+- Shiny app: the card view draws each pair once. It used to draw every new pair
+  twice, which logged "unexpected state" errors in the browser console.
 
 # CiteSource 1.0.0
 
