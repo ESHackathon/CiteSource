@@ -323,7 +323,7 @@ identify_true_matches <- function(pairs, dois) {
       (title > 0.80 & isbn > 0.99) |
       (title > 0.80 & journal > 0.80)
     ) |>
-    dplyr::filter(doi > 0.99 | doi == 0 | is.na(doi)) |>
+    dplyr::filter(!dois_differ(dois[as.character(.data$record_id1)], dois[as.character(.data$record_id2)])) |>
     dplyr::filter(!(as.numeric(year1) - as.numeric(year2) > 1)) |>
     dplyr::filter(!(as.numeric(year2) - as.numeric(year1) > 1))
 

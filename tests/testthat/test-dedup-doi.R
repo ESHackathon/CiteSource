@@ -154,3 +154,29 @@ test_that("a confirmed pair merges when nothing merged automatically, even with 
   merged <- suppressWarnings(suppressMessages(dedup_citations_add_manual(res$unique, res$manual_dedup)))
   expect_equal(nrow(merged), 2)
 })
+
+test_that("a near match is offered for review when its DOIs are the same written differently", {
+  # Similarity scores below every automatic-merge rule, above the review threshold
+  pairs <- data.frame(
+    id1 = 1L, id2 = 2L,
+    author1 = "A", author2 = "A", author = 0.8,
+    title1 = "T1", title2 = "T2", title = 0.87,
+    abstract1 = NA, abstract2 = NA, abstract = 0,
+    year1 = "2020", year2 = "2020", year = 1,
+    number1 = NA, number2 = NA, number = 1,
+    pages1 = NA, pages2 = NA, pages = 1,
+    volume1 = NA, volume2 = NA, volume = 1,
+    journal1 = "J1", journal2 = "J2", journal = 0.5,
+    isbn = 0, isbn1 = NA, isbn2 = NA,
+    doi1 = "10.1/X", doi2 = "10.1/X []", doi = 0.9,
+    record_id1 = "1001", record_id2 = "1002",
+    label1 = "search", label2 = "search", source1 = "A", source2 = "B",
+    stringsAsFactors = FALSE
+  )
+  same <- identify_true_matches(pairs, c("1001" = "https://doi.org/10.1000/x", "1002" = "10.1000/X [doi]"))
+  expect_equal(nrow(same$true_pairs), 0)
+  expect_equal(nrow(same$maybe_pairs), 1)
+
+  different <- identify_true_matches(pairs, c("1001" = "10.1000/x", "1002" = "10.1000/y"))
+  expect_equal(nrow(different$maybe_pairs), 0)
+})
