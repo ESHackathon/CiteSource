@@ -1793,6 +1793,14 @@ server <- function(input, output, session) {
     list(pairs = pairs, keep = pairs$duplicate_id.x != pairs$duplicate_id.y)
   }
 
+  # The two records a pair compares, in either order; NA when ids are unknown
+  pair_keys <- function(pairs) {
+    if (nrow(pairs) == 0 || !all(c("duplicate_id.x", "duplicate_id.y") %in% names(pairs)))
+      return(rep(NA_character_, nrow(pairs)))
+    x <- as.character(pairs$duplicate_id.x); y <- as.character(pairs$duplicate_id.y)
+    paste(pmin(x, y), pmax(x, y))
+  }
+
   apply_field_preferences <- function(merged_data, pairs_removed, original_unique) {
     if (nrow(pairs_removed) == 0) return(merged_data)
     id_col <- if ("record_id" %in% names(merged_data)) "record_id" else
@@ -1858,6 +1866,9 @@ server <- function(input, output, session) {
       moved <- follow_merges(b)
       moved$pairs[moved$keep, , drop = FALSE]
     }))
+    # After a merge, different pending pairs can compare the same two records
+    repeats <- which(duplicated(pair_keys(rv$pairs_to_check), incomparables = NA))
+    if (length(repeats) > 0) drop_pending_pairs(repeats)
     show_toastr("Manual deduplication complete",
                 paste("Removed", nrow(new_removed), "duplicate pair(s)."), type = "success")
   })
@@ -1947,7 +1958,7 @@ server <- function(input, output, session) {
 
   build_field_with_preference <- function(field, val1, val2, comparison, is_record_a, pair_row_idx) {
     selectable <- c("author","abstract","title","journal",
-                    "year","pages","volume","doi","number")
+                    "year","pages","volume","doi","number","type")
     is_sel     <- field %in% selectable && comparison$status %in% c("different","missing")
     prefs      <- get_pair_preferences(pair_row_idx)
     cur_pref   <- prefs[[field]]
@@ -2043,6 +2054,9 @@ server <- function(input, output, session) {
     if (n == 0) return()
     batch <- rv$not_duplicate_batches[[n]]
     rv$not_duplicate_batches <- rv$not_duplicate_batches[-n]
+    keys  <- pair_keys(batch)
+    batch <- batch[(is.na(keys) | !keys %in% pair_keys(rv$pairs_to_check)) &
+                     !duplicated(keys, incomparables = NA), , drop = FALSE]
     first_restored <- nrow(rv$pairs_to_check) + 1L
     rv$pairs_to_check <- dplyr::bind_rows(rv$pairs_to_check, batch)
     pos <- match(first_restored, filtered_pairs()$original_row_index)

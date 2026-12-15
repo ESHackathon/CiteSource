@@ -105,6 +105,65 @@ test_that("dedup_citations_add_manual honors type_keep", {
   expect_true("RPRT" %in% merged_row)
 })
 
+# Three different papers, so nothing merges automatically
+three_unique <- function(types = c("JOUR", "BOOK", "CHAP")) {
+  raw <- data.frame(
+    title    = c("Alpha study of fish", "Beta review of coral", "Gamma survey of kelp"),
+    author   = c("Smith J", "Jones A", "Brown K"),
+    year     = c("2010", "2011", "2012"),
+    journal  = c("Mar Biol", "Coral J", "Kelp Rev"),
+    abstract = c("aaa fish abundance", "bbb coral cover", "ccc kelp forests"),
+    doi      = c("10.1/a", "10.1/b", "10.1/c"),
+    pages    = c("1-10", "11-20", "21-30"),
+    volume   = c("1", "2", "3"),
+    number   = "1",
+    isbn     = c("111", "222", "333"),
+    cite_source = c("A", "B", "C"),
+    cite_label  = "",
+    cite_string = "",
+    stringsAsFactors = FALSE
+  )
+  if (!is.null(types)) raw$type <- types
+  suppressWarnings(suppressMessages(dedup_citations(raw)))
+}
+
+type_of_record_with <- function(final, id) {
+  members <- strsplit(as.character(final$record_ids), ",\\s*")
+  final$type[vapply(members, function(m) id %in% trimws(m), logical(1))]
+}
+
+test_that("type_keep adds a type column to sets that have none", {
+  auto <- three_unique(types = NULL)
+  expect_false("type" %in% names(auto))
+  ids  <- as.character(auto$duplicate_id)
+  pair <- data.frame(duplicate_id.x = ids[1], duplicate_id.y = ids[2],
+                     result = "match", type_keep = "RPRT", stringsAsFactors = FALSE)
+  final <- suppressWarnings(suppressMessages(dedup_citations_add_manual(auto, pair)))
+  expect_equal(type_of_record_with(final, ids[1]), "RPRT")
+})
+
+test_that("type_keep applies to every record merged into the same record", {
+  auto <- three_unique()
+  ids  <- as.character(auto$duplicate_id)
+  pairs <- data.frame(duplicate_id.x = ids[c(1, 2)], duplicate_id.y = ids[c(2, 3)],
+                      result = "match", type_keep = c("RPRT", ""), stringsAsFactors = FALSE)
+  final <- suppressWarnings(suppressMessages(dedup_citations_add_manual(auto, pairs)))
+  expect_equal(nrow(final), 1)
+  expect_equal(final$type, "RPRT")
+})
+
+test_that("conflicting type_keep choices give GEN with a warning", {
+  auto <- three_unique()
+  ids  <- as.character(auto$duplicate_id)
+  pairs <- data.frame(duplicate_id.x = ids[c(1, 2)], duplicate_id.y = ids[c(2, 3)],
+                      result = "match", type_keep = c("RPRT", "BOOK"), stringsAsFactors = FALSE)
+  expect_warning(
+    final <- suppressMessages(dedup_citations_add_manual(auto, pairs)),
+    "different types"
+  )
+  expect_equal(final$type, "GEN")
+})
+
 test_that("type round-trips through RIS export and reimport", {
   raw <- make_typed_raw(type_a = c("JOUR", "JOUR"),
                         type_b = c("JOUR", "BOOK"))
