@@ -30,6 +30,11 @@ No return value, called for side effects. Saves the citations as a 'RIS' file to
 This function saves a data frame as a RIS file with specified columns mapped to RIS fields. Note that
 \emph{existing files are overwritten without warning.}
 }
+\details{
+The document type (\code{type}) is written as the first tag of each record (\code{TY}).
+BibTeX entry types are translated to RIS codes (e.g. \code{article} to \code{JOUR},
+\code{incollection} to \code{CHAP}); other values are written as they are.
+}
 \examples{
 if (interactive()) {
   # Load example data from the package

@@ -178,6 +178,37 @@ test_that("type round-trips through RIS export and reimport", {
   expect_setequal(stats::na.omit(unique(re$type)), stats::na.omit(unique(dd$type)))
 })
 
+test_that("RIS export writes TY first and translates BibTeX entry types", {
+  bib <- c(
+    "@article{grames2019,",
+    "  title={An automated approach},",
+    "  author={Grames, Eliza M},",
+    "  journal={Methods in Ecology and Evolution},",
+    "  year={2019}",
+    "}",
+    "@incollection{smith2018,",
+    "  title={A chapter on coral},",
+    "  author={Smith, John},",
+    "  booktitle={Reef ecology},",
+    "  year={2018}",
+    "}"
+  )
+  tmp <- tempfile(fileext = ".bib")
+  writeLines(bib, tmp)
+  x <- suppressMessages(read_citations(tmp, cite_sources = "A"))
+
+  f <- tempfile(fileext = ".ris")
+  export_ris(x, f)
+  l <- readLines(f)
+  er <- which(l == "ER  - ")
+  starts <- c(1, utils::head(er, -1) + 2)
+  expect_equal(grep("^TY  - ", l), starts)
+  expect_setequal(sub("^TY  - ", "", l[starts]), c("JOUR", "CHAP"))
+
+  re <- suppressWarnings(suppressMessages(reimport_ris(f)))
+  expect_setequal(re$type, c("JOUR", "CHAP"))
+})
+
 test_that("type round-trips through CSV export and reimport", {
   raw <- make_typed_raw(type_a = c("JOUR", "JOUR"),
                         type_b = c("JOUR", "BOOK"))

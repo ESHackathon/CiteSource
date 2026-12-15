@@ -1306,6 +1306,19 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$file_reimport, {
     files <- input$file_reimport   # data frame: one row per file (multiple = TRUE)
 
+    # Route by content: a candidate-pairs file has duplicate_id.x / .y;
+    # a deduplicated citation set has the cite_* / duplicate_id columns.
+    is_candidates <- vapply(seq_len(nrow(files)), function(i) {
+      tolower(tools::file_ext(files$name[i])) == "csv" && isTRUE(tryCatch(
+        all(c("duplicate_id.x", "duplicate_id.y") %in%
+              names(utils::read.csv(files$datapath[i], nrows = 1, stringsAsFactors = FALSE))),
+        error = function(e) FALSE))
+    }, logical(1))
+    # Citation sets first: loading one clears review state that candidates in the same upload must survive
+    ord <- order(is_candidates)
+    files <- files[ord, , drop = FALSE]
+    is_candidates <- is_candidates[ord]
+
     n_unique_imported     <- 0L
     n_candidates_imported <- 0L
     errors <- character(0)
@@ -1316,27 +1329,23 @@ server <- function(input, output, session) {
       ext  <- tolower(tools::file_ext(nm))
 
       tryCatch({
-        if (ext == "ris") {
-          rv$latest_unique  <- reimport_ris(path)
+        if (is_candidates[i]) {
+          cand <- reimport_dedup_candidates(path)
+          # Drop the R-workflow `result` column: in the app the merge decision
+          # is the user's row selection, not result == "match".
+          cand$result <- NULL
+          rv$pairs_to_check     <- cand
+          reset_review_state()
+          n_candidates_imported <- nrow(cand)
+        } else if (ext %in% c("ris", "csv")) {
+          rv$latest_unique <- if (ext == "ris") reimport_ris(path) else reimport_csv(path)
           rv$existing_dedup_present <- TRUE
           n_unique_imported <- nrow(rv$latest_unique)
-        } else if (ext == "csv") {
-          # Route by content: a candidate-pairs file has duplicate_id.x / .y;
-          # a deduplicated citation set has the cite_* / duplicate_id columns.
-          hdr <- names(utils::read.csv(path, nrows = 1, stringsAsFactors = FALSE))
-          if (all(c("duplicate_id.x", "duplicate_id.y") %in% hdr)) {
-            cand <- reimport_dedup_candidates(path)
-            # Drop the R-workflow `result` column: in the app the merge decision
-            # is the user's row selection, not result == "match".
-            cand$result <- NULL
-            rv$pairs_to_check     <- cand
-            reset_review_state()
-            n_candidates_imported <- nrow(cand)
-          } else {
-            rv$latest_unique  <- reimport_csv(path)
-            rv$existing_dedup_present <- TRUE
-            n_unique_imported <- nrow(rv$latest_unique)
-          }
+          # Pairs and decisions from the previous set point at its record ids
+          rv$pairs_to_check <- data.frame()
+          rv$pairs_removed  <- data.frame()
+          rv$auto_pairs     <- data.frame()
+          reset_review_state()
         } else {
           errors <- c(errors, paste0(nm, " (unsupported type)"))
         }

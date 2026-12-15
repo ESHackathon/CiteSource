@@ -9,8 +9,9 @@
   Manual-review candidate pairs expose `type1`/`type2` and an editable
   `type_keep` column that `dedup_citations_add_manual()` honors (in the Shiny
   app, use the per-field "Use This" control). `type` is exported as the CSV
-  `type` column and the RIS `TY` tag, and round-trips through `reimport_csv()`
-  and `reimport_ris()`.
+  `type` column and the RIS `TY` tag (the first tag of each record, with BibTeX
+  entry types written as RIS codes such as `JOUR`), and round-trips through
+  `reimport_csv()` and `reimport_ris()`.
 
 ## Bug fixes
 
@@ -40,6 +41,10 @@
   used to point at the merged-away record and were dropped without merging.
 - Shiny app: the card view draws each pair once. It used to draw every new pair
   twice, which logged "unexpected state" errors in the browser console.
+- Shiny app: re-importing a citation file now clears the review state of the
+  previous set (pending pairs, Not Duplicate decisions and the merge log), so
+  pairs from an earlier set can no longer be merged into the new one. A
+  candidate-pairs file uploaded together with it is kept.
 
 # CiteSource 1.0.0
 
