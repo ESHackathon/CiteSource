@@ -220,6 +220,8 @@ match_citations <- function(formatted_citations) {
 normalise_doi <- function(doi) {
   doi <- as.character(doi)
   doi[is.na(doi) | trimws(doi) == "NA"] <- ""
+  resolver <- grepl("^\\s*https?://(dx\\.)?doi\\.org/", doi, ignore.case = TRUE)
+  doi[resolver] <- sub("[?#].*$", "", doi[resolver])
   doi <- vapply(doi, function(x) tryCatch(utils::URLdecode(x), warning = function(w) x, error = function(e) x),
                 character(1), USE.NAMES = FALSE)
   doi <- toupper(doi)

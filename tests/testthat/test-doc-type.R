@@ -78,15 +78,12 @@ test_that("shared type comparison is case-insensitive", {
 test_that("manual candidate pairs expose type1/type2 and a type_keep column", {
   raw <- make_typed_raw(type_a = c("JOUR", "JOUR"),
                         type_b = c("JOUR", "BOOK"))
-  # Loosen matching so a pair is only *maybe* a duplicate: tweak one abstract.
-  raw$abstract[raw$cite_source == "B"] <- c("aaa fish abundance slightly changed",
-                                            "bbb coral cover slightly changed")
+  raw$doi[raw$type == "BOOK"] <- "10.1000/book"
   res <- suppressWarnings(suppressMessages(dedup_citations(raw, manual = TRUE)))
-  if (nrow(res$manual_dedup) > 0) {
-    expect_true(all(c("type1", "type2", "type_keep") %in% names(res$manual_dedup)))
-  } else {
-    succeed("No manual candidate pairs produced for this dataset")
-  }
+  pairs <- res$manual_dedup
+  expect_equal(nrow(pairs), 1L)
+  expect_setequal(c(pairs$type1, pairs$type2), c("JOUR", "BOOK"))
+  expect_identical(pairs$type_keep, "")
 })
 
 test_that("dedup_citations_add_manual honors type_keep", {

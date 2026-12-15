@@ -44,6 +44,10 @@ merged_with <- function(res, id) {
 
 test_that("DOIs are compared on their 10.xxxx core", {
   expect_false(dois_differ("https://doi.org/10.1000/ABC", "10.1000/abc."))
+  expect_false(dois_differ("https://doi.org/10.1000/ABC?utm_source=test", "10.1000/abc"))
+  expect_false(dois_differ("HTTP://dx.doi.org/10.1000/abc#section", "10.1000/abc"))
+  expect_false(dois_differ("https://doi.org/10.1000/a%3Fb%23c?ref=x", "10.1000/a?b#c"))
+  expect_true(dois_differ("https://doi.org/10.1000/a%23b", "10.1000/a"))
   expect_false(dois_differ("10.1000/abc [doi]", "doi:10.1000/ABC"))
   expect_false(dois_differ("10.1037//0022-3514.83.3.606", "10.1037/0022-3514.83.3.606"))
   expect_false(dois_differ("10.1659/0276-4741(2002)022[0056:PAIOLU]2.0.CO;2",
