@@ -13,17 +13,17 @@ changes (full list in NEWS.md):
 ## Test environments
 
 * Local: Windows 11, R 4.5.2
-* win-builder: R-devel
 * GitHub Actions: ubuntu-latest and macOS-latest, R release
 
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes
+Ubuntu and macOS (12c4f47, before the final Shiny manual-review fixes):
+0 errors | 0 warnings | 0 notes on each platform.
 
-The local Windows check gave two notes that come from the local machine: a
-timeout connecting to www.gnu.org (the README license links are valid), and
-example elapsed times over 5 s on a busy machine (CPU time was under 3 s for
-every example).
+Windows after the Shiny fixes (--as-cran --no-manual): 0 errors, 1 warning
+(qpdf unavailable) and 2 notes. Connections to www.gnu.org timed out for two
+README license links. Four examples took over 5 seconds elapsed, each using
+less than 2 seconds of CPU time. Tests and vignette rebuilds passed.
 
 ## Reverse dependencies
 
