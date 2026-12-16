@@ -15,6 +15,10 @@
 
 ## Bug fixes
 
+- In Shiny, a rejected comparison stays out of manual review and candidate
+  exports when other records merge. Undo restores one comparison. Conflicting
+  document types chosen for a single merge group now give `GEN` and a warning.
+
 - `dedup_citations()` no longer merges records with different DOIs
   automatically (#264). Companion articles such as Part I and Part II of a
   study were merged when their titles and abstracts were very similar, or when

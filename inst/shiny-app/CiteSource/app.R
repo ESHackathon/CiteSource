@@ -1807,7 +1807,7 @@ server <- function(input, output, session) {
     if (nrow(pairs) == 0 || !all(c("duplicate_id.x", "duplicate_id.y") %in% names(pairs)))
       return(rep(NA_character_, nrow(pairs)))
     x <- as.character(pairs$duplicate_id.x); y <- as.character(pairs$duplicate_id.y)
-    paste(pmin(x, y), pmax(x, y))
+    ifelse(is.na(x) | is.na(y), NA_character_, paste(pmin(x, y), pmax(x, y)))
   }
 
   apply_field_preferences <- function(merged_data, pairs_removed, original_unique) {
@@ -1833,7 +1833,7 @@ server <- function(input, output, session) {
           target_row <- which(vapply(members, function(m) any(c(id1, id2) %in% trimws(m)), logical(1)))
         }
         if (length(target_row) > 0) {
-          for (field in names(prefs)) {
+          for (field in setdiff(names(prefs), "type")) {
             source_col <- paste0(field, if (prefs[[field]] == "A") "1" else "2")
             if (source_col %in% names(pair) && field %in% names(merged_data)) {
               new_val <- pair[[source_col]]
@@ -1856,16 +1856,27 @@ server <- function(input, output, session) {
     }
     new_removed <- rv$pairs_to_check[selected_indices, ]
     new_removed$field_preferences <- NA_character_
+    if (!"type_keep" %in% names(new_removed)) new_removed$type_keep <- ""
     for (i in seq_len(nrow(new_removed))) {
       pair_idx <- if ("original_row_index" %in% names(new_removed)) new_removed$original_row_index[i] else selected_indices[i]
       prefs <- get_pair_preferences(pair_idx)
+      if (!is.null(prefs[["type"]])) {
+        column <- if (prefs[["type"]] == "A") "type1" else "type2"
+        new_removed$type_keep[i] <- new_removed[[column]][i]
+      }
       if (length(prefs) > 0)
         new_removed$field_preferences[i] <- jsonlite::toJSON(prefs, auto_unbox = TRUE)
     }
     drop_pending_pairs(selected_indices)
     rv$pairs_removed    <- dplyr::bind_rows(rv$pairs_removed, new_removed)
     rv$selected_pairs_card <- integer(0)
-    after <- CiteSource::dedup_citations_add_manual(rv$latest_unique, additional_pairs = new_removed)
+    after <- withCallingHandlers(
+      CiteSource::dedup_citations_add_manual(rv$latest_unique, additional_pairs = new_removed),
+      warning = function(condition) {
+        if (grepl("chose different types in `type_keep`", conditionMessage(condition), fixed = TRUE))
+          show_toastr("Conflicting document types", conditionMessage(condition), type = "warning")
+      }
+    )
     after <- apply_field_preferences(after, new_removed, rv$latest_unique)
     rv$latest_unique <- after
     moved <- follow_merges(rv$pairs_to_check)
@@ -1876,7 +1887,9 @@ server <- function(input, output, session) {
       moved$pairs[moved$keep, , drop = FALSE]
     }))
     # After a merge, different pending pairs can compare the same two records
-    repeats <- which(duplicated(pair_keys(rv$pairs_to_check), incomparables = NA))
+    rejected <- unlist(lapply(rv$not_duplicate_batches, pair_keys), use.names = FALSE)
+    pending <- pair_keys(rv$pairs_to_check)
+    repeats <- which(!is.na(pending) & (duplicated(pending) | pending %in% rejected))
     if (length(repeats) > 0) drop_pending_pairs(repeats)
     show_toastr("Manual deduplication complete",
                 paste("Removed", nrow(new_removed), "duplicate pair(s)."), type = "success")
