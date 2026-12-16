@@ -109,8 +109,8 @@ unique_citations  <- dedup_citations(raw_citations)
 #> identified duplicates!
 #> flagging potential pairs for manual dedup...
 #> 1206 citations loaded...
-#> 690 duplicate citations removed...
-#> 516 unique citations remaining!
+#> 687 duplicate citations removed...
+#> 519 unique citations remaining!
 n_unique          <- count_unique(unique_citations)
 source_comparison <- compare_sources(unique_citations, comp_type = "sources")
 ```
@@ -138,10 +138,10 @@ create_initial_record_table(initial_records)
 | Dimensions | 246 | 246 |
 | EconLit | 3 | 3 |
 | Environment Index | 100 | 100 |
-| Lens.org | 343 | 340 |
+| Lens.org | 343 | 341 |
 | Medline | 84 | 84 |
 | WoS | 278 | 278 |
-| Total | 1054 | 1051 |
+| Total | 1054 | 1052 |
 | ¹ Number of records imported from each source. |  |  |
 | ² Number of records after internal source deduplication. |  |  |
 

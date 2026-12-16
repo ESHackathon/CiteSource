@@ -44,6 +44,13 @@ export_ris(
 No return value, called for side effects. Saves the citations as a 'RIS'
 file to the specified location.
 
+## Details
+
+The document type (`type`) is written as the first tag of each record
+(`TY`). BibTeX entry types are translated to RIS codes (e.g. `article`
+to `JOUR`, `incollection` to `CHAP`); other values are written as they
+are.
+
 ## Examples
 
 ``` r

@@ -37,13 +37,13 @@ Source:
 
 Riley T, Hair K, Wallrich L, Grainger M, Young S, Pritchard C, Haddaway
 N (2026). *CiteSource: Data-Driven Search Strategy Development and
-Evidence Synthesis Reporting*. R package version 1.0.0,
+Evidence Synthesis Reporting*. R package version 1.1.0,
 <https://eshackathon.github.io/CiteSource/>.
 
     @Manual{,
       title = {CiteSource: Data-Driven Search Strategy Development and Evidence Synthesis Reporting},
       author = {Trevor Riley and Kaitlyn Hair and Lukas Wallrich and Matthew Grainger and Sarah Young and Chris Pritchard and Neal Haddaway},
       year = {2026},
-      note = {R package version 1.0.0},
+      note = {R package version 1.1.0},
       url = {https://eshackathon.github.io/CiteSource/},
     }

@@ -19,7 +19,9 @@ dedup_citations_add_manual(unique_citations, additional_pairs)
 
   Dataframe of manually confirmed duplicate pairs (a subset of the
   `$manual_dedup` output). If a `result` column is present, only rows
-  where `result == "match"` are merged.
+  where `result == "match"` are merged. A non-blank `type_keep` sets the
+  document type of the merged record; if pairs that merge into the same
+  record choose different types, it gets `"GEN"` with a warning.
 
 ## Value
 
