@@ -11,7 +11,9 @@ dedup_citations_add_manual(unique_citations, additional_pairs)
 
 \item{additional_pairs}{Dataframe of manually confirmed duplicate pairs
 (a subset of the \verb{$manual_dedup} output). If a \code{result} column is present,
-only rows where \code{result == "match"} are merged.}
+only rows where \code{result == "match"} are merged. A non-blank \code{type_keep}
+sets the document type of the merged record; if pairs that merge into the
+same record choose different types, it gets \code{"GEN"} with a warning.}
 }
 \value{
 Updated unique citations dataframe with manual duplicates merged.

@@ -144,6 +144,10 @@ export_dedup_candidates <- function(manual_dedup, filename) {
 #' This function saves a data frame as a RIS file with specified columns mapped to RIS fields. Note that
 #' *existing files are overwritten without warning.*
 #'
+#' The document type (`type`) is written as the first tag of each record (`TY`).
+#' BibTeX entry types are translated to RIS codes (e.g. `article` to `JOUR`,
+#' `incollection` to `CHAP`); other values are written as they are.
+#'
 #' @param citations Dataframe to be exported to RIS file
 #' @param filename Name (and path) of file, should end in .ris
 #' @param source_field Field in `citations` representing the source. Default is "DB".
@@ -177,8 +181,29 @@ export_ris <- function(citations, filename, source_field = "DB", label_field = "
     synthesisr_code_lookup |> dplyr::filter(.data$ris_synthesisr)
   ) |> dplyr::distinct(.data$code, .keep_all = TRUE) # Remove fields from synthesisr specification used for CiteSource metadata
 
+  # Fields are written in column order, and RIS readers expect TY first
+  if ("type" %in% names(citations)) {
+    citations$type <- ris_type(citations$type)
+    citations <- dplyr::relocate(citations, "type")
+  }
+
   # Currently, write_refs does not accept tibbles, thus converted
   write_refs(as.data.frame(citations), file = filename, tag_naming = synthesisr_codes)
+}
+
+#' Translate BibTeX entry types to RIS reference types; other values are kept
+#' @noRd
+ris_type <- function(x) {
+  bib_to_ris <- c(
+    article = "JOUR", book = "BOOK", booklet = "PAMP", inbook = "CHAP",
+    incollection = "CHAP", inproceedings = "CPAPER", conference = "CPAPER",
+    proceedings = "CONF", mastersthesis = "THES", phdthesis = "THES",
+    thesis = "THES", techreport = "RPRT", report = "RPRT", unpublished = "UNPB",
+    manual = "GEN", misc = "GEN", online = "ELEC"
+  )
+  x <- as.character(x)
+  ris <- unname(bib_to_ris[tolower(trimws(x))])
+  ifelse(is.na(ris), x, ris)
 }
 
 #' Export deduplicated citations to .bib file

@@ -417,6 +417,26 @@ ui <- shiny::navbarPage("CiteSource",
                                   color = "primary",
                                   size = "sm"
                                 ) %>% htmltools::tagAppendAttributes(style = "background-color: #23395B; margin-right: 10px;"),
+                                shinyjs::hidden(
+                                  shinyWidgets::actionBttn(
+                                    inputId = "manualdedup_not_dup",
+                                    label = "Mark Selected as Not Duplicates",
+                                    style = "jelly",
+                                    icon = shiny::icon("times"),
+                                    color = "danger",
+                                    size = "sm"
+                                  ) %>% htmltools::tagAppendAttributes(style = "background-color: #dc3545; margin-right: 10px;")
+                                ),
+                                shinyjs::hidden(
+                                  shinyWidgets::actionBttn(
+                                    inputId = "manualdedup_undo",
+                                    label = "Undo Not Duplicate",
+                                    style = "jelly",
+                                    icon = shiny::icon("undo"),
+                                    color = "default",
+                                    size = "sm"
+                                  ) %>% htmltools::tagAppendAttributes(style = "margin-right: 10px;")
+                                ),
                                 shinyWidgets::actionBttn(
                                   inputId = "nomanualdedup",
                                   label = "Go to Visualisations",
@@ -912,6 +932,7 @@ server <- function(input, output, session) {
   rv$selected_pairs_card <- integer(0)
   rv$current_pair_index  <- 1L
   rv$field_preferences   <- list()
+  rv$not_duplicate_batches <- list()  # one data frame per "not duplicate" action, for Undo
 
   # ---- Workflow stepper ----
   output$workflow_stepper <- shiny::renderUI({
@@ -1285,6 +1306,19 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$file_reimport, {
     files <- input$file_reimport   # data frame: one row per file (multiple = TRUE)
 
+    # Route by content: a candidate-pairs file has duplicate_id.x / .y;
+    # a deduplicated citation set has the cite_* / duplicate_id columns.
+    is_candidates <- vapply(seq_len(nrow(files)), function(i) {
+      tolower(tools::file_ext(files$name[i])) == "csv" && isTRUE(tryCatch(
+        all(c("duplicate_id.x", "duplicate_id.y") %in%
+              names(utils::read.csv(files$datapath[i], nrows = 1, stringsAsFactors = FALSE))),
+        error = function(e) FALSE))
+    }, logical(1))
+    # Citation sets first: loading one clears review state that candidates in the same upload must survive
+    ord <- order(is_candidates)
+    files <- files[ord, , drop = FALSE]
+    is_candidates <- is_candidates[ord]
+
     n_unique_imported     <- 0L
     n_candidates_imported <- 0L
     errors <- character(0)
@@ -1295,26 +1329,23 @@ server <- function(input, output, session) {
       ext  <- tolower(tools::file_ext(nm))
 
       tryCatch({
-        if (ext == "ris") {
-          rv$latest_unique  <- reimport_ris(path)
+        if (is_candidates[i]) {
+          cand <- reimport_dedup_candidates(path)
+          # Drop the R-workflow `result` column: in the app the merge decision
+          # is the user's row selection, not result == "match".
+          cand$result <- NULL
+          rv$pairs_to_check     <- cand
+          reset_review_state()
+          n_candidates_imported <- nrow(cand)
+        } else if (ext %in% c("ris", "csv")) {
+          rv$latest_unique <- if (ext == "ris") reimport_ris(path) else reimport_csv(path)
           rv$existing_dedup_present <- TRUE
           n_unique_imported <- nrow(rv$latest_unique)
-        } else if (ext == "csv") {
-          # Route by content: a candidate-pairs file has duplicate_id.x / .y;
-          # a deduplicated citation set has the cite_* / duplicate_id columns.
-          hdr <- names(utils::read.csv(path, nrows = 1, stringsAsFactors = FALSE))
-          if (all(c("duplicate_id.x", "duplicate_id.y") %in% hdr)) {
-            cand <- reimport_dedup_candidates(path)
-            # Drop the R-workflow `result` column: in the app the merge decision
-            # is the user's row selection, not result == "match".
-            cand$result <- NULL
-            rv$pairs_to_check     <- cand
-            n_candidates_imported <- nrow(cand)
-          } else {
-            rv$latest_unique  <- reimport_csv(path)
-            rv$existing_dedup_present <- TRUE
-            n_unique_imported <- nrow(rv$latest_unique)
-          }
+          # Pairs and decisions from the previous set point at its record ids
+          rv$pairs_to_check <- data.frame()
+          rv$pairs_removed  <- data.frame()
+          rv$auto_pairs     <- data.frame()
+          reset_review_state()
         } else {
           errors <- c(errors, paste0(nm, " (unsupported type)"))
         }
@@ -1542,6 +1573,7 @@ server <- function(input, output, session) {
         rv$upload_df, manual = TRUE, show_unknown_tags = FALSE)
     }
     rv$pairs_to_check <- dedup_results$manual_dedup
+    reset_review_state()
     rv$latest_unique  <- dedup_results$unique
     rv$auto_pairs     <- if (is.null(dedup_results$auto_pairs)) data.frame() else dedup_results$auto_pairs
     rv$pairs_removed  <- data.frame()  # reset manual log on a fresh dedup run
@@ -1701,10 +1733,10 @@ server <- function(input, output, session) {
   
   # --- Card view helpers ---
 
+  # Called while the card renders, so it must not write to rv
   get_pair_preferences <- function(pair_row_idx) {
-    key <- as.character(pair_row_idx)
-    if (!key %in% names(rv$field_preferences)) rv$field_preferences[[key]] <- list()
-    rv$field_preferences[[key]]
+    prefs <- rv$field_preferences[[as.character(pair_row_idx)]]
+    if (is.null(prefs)) list() else prefs
   }
 
   set_field_preference <- function(pair_row_idx, field, preference) {
@@ -1716,6 +1748,66 @@ server <- function(input, output, session) {
     } else {
       rv$field_preferences[[key]][[field]] <- preference
     }
+  }
+
+  # Called whenever a new set of candidate pairs is loaded
+  reset_review_state <- function() {
+    rv$selected_pairs_card   <- integer(0)
+    rv$current_pair_index    <- 1L
+    rv$field_preferences     <- list()
+    rv$not_duplicate_batches <- list()
+  }
+
+  # Card selections and field choices are keyed by row number, so re-key them
+  # when rows leave rv$pairs_to_check.
+  drop_pending_pairs <- function(rows) {
+    n       <- nrow(rv$pairs_to_check)
+    keep    <- setdiff(seq_len(n), rows)
+    new_pos <- match(seq_len(n), keep)
+    rv$pairs_to_check <- rv$pairs_to_check[keep, , drop = FALSE]
+
+    sel <- new_pos[rv$selected_pairs_card]
+    rv$selected_pairs_card <- sel[!is.na(sel)]
+
+    prefs <- rv$field_preferences
+    if (length(prefs) > 0) {
+      pos   <- new_pos[as.integer(names(prefs))]
+      prefs <- prefs[!is.na(pos)]
+      names(prefs) <- as.character(pos[!is.na(pos)])
+      rv$field_preferences <- prefs
+    }
+  }
+
+  # Resolved without merging: leaves the pending list, so it is not in the
+  # candidate-pairs export and does not block manual_dedup_complete
+  mark_not_duplicate <- function(rows) {
+    rv$not_duplicate_batches <- c(rv$not_duplicate_batches,
+                                  list(rv$pairs_to_check[rows, , drop = FALSE]))
+    drop_pending_pairs(rows)
+  }
+
+  # Pairs reference duplicate_ids, which change when records merge: point them at
+  # the surviving record. keep = FALSE where both ends are now one record.
+  follow_merges <- function(pairs) {
+    u <- rv$latest_unique
+    if (nrow(pairs) == 0 || !all(c("duplicate_id.x", "duplicate_id.y") %in% names(pairs)) ||
+        !all(c("duplicate_id", "record_ids") %in% names(u)))
+      return(list(pairs = pairs, keep = rep(TRUE, nrow(pairs))))
+    ids <- strsplit(as.character(u$record_ids), ",\\s*")
+    to  <- stats::setNames(rep(as.character(u$duplicate_id), lengths(ids)), trimws(unlist(ids)))
+    to[as.character(u$duplicate_id)] <- as.character(u$duplicate_id)
+    remap <- function(v) { v <- as.character(v); m <- unname(to[v]); ifelse(is.na(m), v, m) }
+    pairs$duplicate_id.x <- remap(pairs$duplicate_id.x)
+    pairs$duplicate_id.y <- remap(pairs$duplicate_id.y)
+    list(pairs = pairs, keep = pairs$duplicate_id.x != pairs$duplicate_id.y)
+  }
+
+  # The two records a pair compares, in either order; NA when ids are unknown
+  pair_keys <- function(pairs) {
+    if (nrow(pairs) == 0 || !all(c("duplicate_id.x", "duplicate_id.y") %in% names(pairs)))
+      return(rep(NA_character_, nrow(pairs)))
+    x <- as.character(pairs$duplicate_id.x); y <- as.character(pairs$duplicate_id.y)
+    paste(pmin(x, y), pmax(x, y))
   }
 
   apply_field_preferences <- function(merged_data, pairs_removed, original_unique) {
@@ -1735,6 +1827,11 @@ server <- function(input, output, session) {
         if (is.null(id1)) id1 <- NA; if (is.null(id2)) id2 <- NA
         target_row <- which(merged_data[[id_col]] == id1)
         if (length(target_row) == 0) target_row <- which(merged_data[[id_col]] == id2)
+        # The surviving record may carry neither id as its duplicate_id
+        if (length(target_row) == 0 && "record_ids" %in% names(merged_data)) {
+          members <- strsplit(as.character(merged_data$record_ids), ",\\s*")
+          target_row <- which(vapply(members, function(m) any(c(id1, id2) %in% trimws(m)), logical(1)))
+        }
         if (length(target_row) > 0) {
           for (field in names(prefs)) {
             source_col <- paste0(field, if (prefs[[field]] == "A") "1" else "2")
@@ -1758,7 +1855,6 @@ server <- function(input, output, session) {
       return()
     }
     new_removed <- rv$pairs_to_check[selected_indices, ]
-    rv$pairs_to_check <- rv$pairs_to_check[-selected_indices, ]
     new_removed$field_preferences <- NA_character_
     for (i in seq_len(nrow(new_removed))) {
       pair_idx <- if ("original_row_index" %in% names(new_removed)) new_removed$original_row_index[i] else selected_indices[i]
@@ -1766,11 +1862,22 @@ server <- function(input, output, session) {
       if (length(prefs) > 0)
         new_removed$field_preferences[i] <- jsonlite::toJSON(prefs, auto_unbox = TRUE)
     }
+    drop_pending_pairs(selected_indices)
     rv$pairs_removed    <- dplyr::bind_rows(rv$pairs_removed, new_removed)
     rv$selected_pairs_card <- integer(0)
     after <- CiteSource::dedup_citations_add_manual(rv$latest_unique, additional_pairs = new_removed)
     after <- apply_field_preferences(after, new_removed, rv$latest_unique)
     rv$latest_unique <- after
+    moved <- follow_merges(rv$pairs_to_check)
+    rv$pairs_to_check <- moved$pairs
+    if (any(!moved$keep)) drop_pending_pairs(which(!moved$keep))
+    rv$not_duplicate_batches <- Filter(function(b) nrow(b) > 0, lapply(rv$not_duplicate_batches, function(b) {
+      moved <- follow_merges(b)
+      moved$pairs[moved$keep, , drop = FALSE]
+    }))
+    # After a merge, different pending pairs can compare the same two records
+    repeats <- which(duplicated(pair_keys(rv$pairs_to_check), incomparables = NA))
+    if (length(repeats) > 0) drop_pending_pairs(repeats)
     show_toastr("Manual deduplication complete",
                 paste("Removed", nrow(new_removed), "duplicate pair(s)."), type = "success")
   })
@@ -1806,6 +1913,17 @@ server <- function(input, output, session) {
       shinyjs::hide("manualdedupsubmit")
     }
   })
+  observe({
+    shinyjs::toggle("manualdedup_not_dup",
+                    condition = identical(input$dedup_view_mode, "table") &&
+                      length(input$manual_dedup_dt_rows_selected) > 0)
+    shinyjs::toggle("manualdedup_undo", condition = length(rv$not_duplicate_batches) > 0)
+  })
+  # Keep the card position valid when pairs leave the list from either view
+  observe({
+    n <- nrow(filtered_pairs())
+    if (n > 0 && shiny::isolate(rv$current_pair_index) > n) rv$current_pair_index <- n
+  }, priority = 10)
 
   # --- Card view similarity helpers ---
   calculate_similarity <- function(pair_row) {
@@ -1849,7 +1967,7 @@ server <- function(input, output, session) {
 
   build_field_with_preference <- function(field, val1, val2, comparison, is_record_a, pair_row_idx) {
     selectable <- c("author","abstract","title","journal",
-                    "year","pages","volume","doi","number")
+                    "year","pages","volume","doi","number","type")
     is_sel     <- field %in% selectable && comparison$status %in% c("different","missing")
     prefs      <- get_pair_preferences(pair_row_idx)
     cur_pref   <- prefs[[field]]
@@ -1928,9 +2046,30 @@ server <- function(input, output, session) {
     }
   })
   shiny::observeEvent(input$dedup_mark_not_duplicate, {
-    fp <- filtered_pairs()
-    if (nrow(fp) > 0 && rv$current_pair_index < nrow(fp))
-      rv$current_pair_index <- rv$current_pair_index + 1L
+    fp  <- filtered_pairs()
+    cur <- rv$current_pair_index
+    if (nrow(fp) == 0 || cur < 1 || cur > nrow(fp)) return()
+    mark_not_duplicate(fp$original_row_index[cur])
+    # The next pair moves up into the current position
+    rv$current_pair_index <- max(1L, min(cur, nrow(fp) - 1L))
+  })
+  shiny::observeEvent(input$manualdedup_not_dup, {
+    rows <- input$manual_dedup_dt_rows_selected
+    if (length(rows) == 0) return()
+    mark_not_duplicate(rows)
+  })
+  shiny::observeEvent(input$manualdedup_undo, {
+    n <- length(rv$not_duplicate_batches)
+    if (n == 0) return()
+    batch <- rv$not_duplicate_batches[[n]]
+    rv$not_duplicate_batches <- rv$not_duplicate_batches[-n]
+    keys  <- pair_keys(batch)
+    batch <- batch[(is.na(keys) | !keys %in% pair_keys(rv$pairs_to_check)) &
+                     !duplicated(keys, incomparables = NA), , drop = FALSE]
+    first_restored <- nrow(rv$pairs_to_check) + 1L
+    rv$pairs_to_check <- dplyr::bind_rows(rv$pairs_to_check, batch)
+    pos <- match(first_restored, filtered_pairs()$original_row_index)
+    if (!is.na(pos)) rv$current_pair_index <- pos
   })
   shiny::observeEvent(input$dedup_skip, {
     fp <- filtered_pairs()
@@ -1982,9 +2121,10 @@ server <- function(input, output, session) {
   output$dedup_card_view <- shiny::renderUI({
     fp <- filtered_pairs()
     if (nrow(fp) == 0) {
+      msg <- if (nrow(rv$pairs_to_check) == 0) "No pairs left to review." else
+        "No pairs match the current filter. Try lowering the minimum similarity score."
       return(shiny::wellPanel(style="text-align:center;padding:40px;",
-        shiny::tags$p(style="font-size:1.2em;color:#666;",
-          "No pairs match the current filter. Try lowering the minimum similarity score.")))
+        shiny::tags$p(style="font-size:1.2em;color:#666;", msg)))
     }
     if (rv$current_pair_index < 1 || rv$current_pair_index > nrow(fp)) return(shiny::div())
 
@@ -1992,7 +2132,7 @@ server <- function(input, output, session) {
     similarity   <- pair$similarity_score
     sim_class    <- if (similarity >= 80) "dedup-similarity-high" else
                     if (similarity >= 50) "dedup-similarity-medium" else "dedup-similarity-low"
-    fields_show  <- c("title","author","year","journal","doi","pages","volume","abstract","source","label")
+    fields_show  <- c("title","author","year","journal","doi","pages","volume","abstract","source","label","type")
     pair_row_idx <- if ("original_row_index" %in% names(pair)) pair$original_row_index else rv$current_pair_index
     is_selected  <- isTRUE(pair_row_idx %in% rv$selected_pairs_card)
 
@@ -2069,7 +2209,7 @@ server <- function(input, output, session) {
     selected_cols <- input$manual_dedup_cols
     
     # Define the desired base order
-    core_col_order <- c("author", "title", "year", "journal", "abstract","doi", "pages","volume","number","source","label","string")
+    core_col_order <- c("author", "title", "year", "journal", "abstract","doi", "pages","volume","number","source","label","string","type")
     # Create the desired interleaved order of columns to select
     
     desired_table_order <- character(0)
@@ -2144,8 +2284,14 @@ server <- function(input, output, session) {
   # Manual dedup pre-text
   output$Manual_pretext <- shiny::renderText({
     n <- nrow(rv$pairs_to_check)
-    if (n == 0) "No pairs require manual deduplication."
-    else paste(n, "pair(s) flagged for manual review. Use Card View (recommended) or Table View.")
+    reviewed <- length(rv$not_duplicate_batches) > 0 || nrow(rv$pairs_removed) > 0
+    if (n == 0) {
+      if (reviewed) "All flagged pairs have been reviewed." else "No pairs require manual deduplication."
+    } else if (reviewed) {
+      paste(n, "pair(s) left to review.")
+    } else {
+      paste(n, "pair(s) flagged for manual review. Use Card View (recommended) or Table View.")
+    }
   })
   
   
@@ -2318,7 +2464,7 @@ server <- function(input, output, session) {
         <li><b>Title</b>(>80%) + <b>ISBN</b>(>99%)</li>
         <li><b>Title</b>(>80%) + <b>Journal</b>(>80%)</li>
        </ul>",
-        "Pairs that match perfectly but have <b>different</b> DOIs.",
+        "Pairs that match on other fields but have <b>different</b> DOIs, such as Part I and Part II of a study. These are never merged automatically, including through a copy that has no DOI.",
         "Pairs that match perfectly but are published <b>>1 year apart</b>."
       ),
       check.names = FALSE

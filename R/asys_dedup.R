@@ -7,7 +7,9 @@
 # into CiteSource to remove the GitHub-only dependency while preserving all
 # deduplication functionality. The deduplication algorithm and all logic below
 # are the work of the original ASySD authors; changes are limited to pipe style,
-# deprecated-dplyr updates, and explicit package namespacing.
+# deprecated-dplyr updates, and explicit package namespacing, plus two CiteSource
+# changes (2026-12): records with different DOIs are never merged automatically,
+# and review candidates are returned even when no automatic duplicates are found.
 
 # ---- Internal helpers -------------------------------------------------------
 
@@ -23,7 +25,8 @@ order_citations <- function(raw_citations, extra_merge_fields = NULL) {
     dplyr::arrange(abstract, year) |>
     dplyr::mutate(dplyr::across(where(is.character), utf8::utf8_encode)) |>
     dplyr::select(author, title, year, journal, abstract, doi, number, pages,
-                  volume, isbn, record_id, label, source, {{ extra_merge_fields }})
+                  volume, isbn, record_id, label, source, {{ extra_merge_fields }},
+                  dplyr::any_of("type"))
 }
 
 #' @noRd
@@ -209,8 +212,62 @@ match_citations <- function(formatted_citations) {
     )
 }
 
+# ---- DOI conflict checks (CiteSource addition, not in upstream ASySD) --------
+
+#' Uppercase `10.xxxx/...` core of a DOI, ignoring URL prefixes and escapes,
+#' "[doi]" tags, spaces, a doubled slash and trailing punctuation. "NA" counts as missing.
 #' @noRd
-identify_true_matches <- function(pairs) {
+normalise_doi <- function(doi) {
+  doi <- as.character(doi)
+  doi[is.na(doi) | trimws(doi) == "NA"] <- ""
+  resolver <- grepl("^\\s*https?://(dx\\.)?doi\\.org/", doi, ignore.case = TRUE)
+  doi[resolver] <- sub("[?#].*$", "", doi[resolver])
+  doi <- vapply(doi, function(x) tryCatch(utils::URLdecode(x), warning = function(w) x, error = function(e) x),
+                character(1), USE.NAMES = FALSE)
+  doi <- toupper(doi)
+  doi <- sub("\\[(DOI)?\\][[:space:]]*$", "", doi)
+  doi <- gsub("[[:space:]]+", "", doi)
+  found <- regexpr("10\\.[0-9]{4,9}/.+", doi)
+  doi[found > 0] <- regmatches(doi, found)
+  doi <- sub("^(10\\.[0-9]{4,9})/+", "\\1/", doi)
+  doi <- sub("[.,;]+$", "", doi)
+  doi[doi == ""] <- NA_character_
+  doi
+}
+
+#' TRUE where both records have a DOI and the DOIs are different.
+#' @noRd
+dois_differ <- function(doi1, doi2) {
+  doi1 <- normalise_doi(doi1)
+  doi2 <- normalise_doi(doi2)
+  !is.na(doi1) & !is.na(doi2) & doi1 != doi2
+}
+
+#' Flags true pairs that chain two different DOIs into one group through records
+#' without a DOI (A [x] - B [none] - C [y]); only same-DOI links in such a group are kept.
+#' @noRd
+doi_bridge_pairs <- function(true_pairs, dois) {
+  if (nrow(true_pairs) == 0) return(logical(0))
+  ids1 <- as.character(true_pairs$record_id1)
+  ids2 <- as.character(true_pairs$record_id2)
+  doi1 <- normalise_doi(dois[ids1])
+  doi2 <- normalise_doi(dois[ids2])
+
+  g     <- igraph::graph_from_data_frame(data.frame(ids1, ids2), directed = FALSE)
+  group <- igraph::components(g)$membership
+
+  ends <- data.frame(group = unname(group[c(ids1, ids2)]), doi = c(doi1, doi2))
+  ends <- unique(ends[!is.na(ends$doi), ])
+  conflicted <- ends$group[duplicated(ends$group)]
+
+  same_doi <- !is.na(doi1) & !is.na(doi2) & doi1 == doi2
+  unname(group[ids1]) %in% conflicted & !same_doi
+}
+
+#' @param dois Imported DOIs named by record_id. format_citations() strips "DOI"
+#'   even inside a suffix, so its DOIs can't be used to tell DOIs apart.
+#' @noRd
+identify_true_matches <- function(pairs, dois) {
 
   true_pairs <- pairs |>
     dplyr::filter(
@@ -239,14 +296,12 @@ identify_true_matches <- function(pairs) {
       (pages > 0.8  & volume > 0.8  & title > 0.95 & author > 0.80 & isbn > 0.99)
     )
 
-  # Flag pairs where DOI similarity is present but low — likely false positives
-  true_pairs_mismatch_doi <- true_pairs |>
-    dplyr::filter(!(is.na(doi) | doi == 0 | doi > 0.99)) |>
-    dplyr::filter(!(title > 0.9 & abstract > 0.9 & (journal | isbn > 0.9)))
-
-  true_pairs <- true_pairs |>
-    dplyr::filter(is.na(doi) | doi > 0.99 | doi == 0 | (title > 0.9 & abstract > 0.9 & (journal | isbn > 0.9))) |>
-    unique()
+  # Two different DOIs mean two different papers (e.g. companion Part I / Part II
+  # articles), however similar the rest is: send these to manual review instead.
+  doi_conflict <- dois_differ(dois[as.character(true_pairs$record_id1)],
+                              dois[as.character(true_pairs$record_id2)])
+  true_pairs_mismatch_doi <- true_pairs[doi_conflict, ]
+  true_pairs <- unique(true_pairs[!doi_conflict, ])
 
   # Remove pairs where year differs by more than 1
   true_pairs$year1 <- as.numeric(as.character(true_pairs$year1))
@@ -259,6 +314,10 @@ identify_true_matches <- function(pairs) {
   year_mismatch_major <- year_mismatch[!rownames(year_mismatch) %in% rownames(year_mismatch_minor), ]
   true_pairs <- unique(true_pairs[!rownames(true_pairs) %in% rownames(year_mismatch_major), ])
 
+  doi_bridge <- doi_bridge_pairs(true_pairs, dois)
+  true_pairs_doi_bridge <- true_pairs[doi_bridge, ]
+  true_pairs <- true_pairs[!doi_bridge, ]
+
   # Potential duplicates for manual review
   maybe_pairs <- pairs |>
     dplyr::filter(
@@ -267,7 +326,7 @@ identify_true_matches <- function(pairs) {
       (title > 0.80 & isbn > 0.99) |
       (title > 0.80 & journal > 0.80)
     ) |>
-    dplyr::filter(doi > 0.99 | doi == 0 | is.na(doi)) |>
+    dplyr::filter(!dois_differ(dois[as.character(.data$record_id1)], dois[as.character(.data$record_id2)])) |>
     dplyr::filter(!(as.numeric(year1) - as.numeric(year2) > 1)) |>
     dplyr::filter(!(as.numeric(year2) - as.numeric(year1) > 1))
 
@@ -277,7 +336,8 @@ identify_true_matches <- function(pairs) {
   true_pairs$record_id2  <- as.character(true_pairs$record_id2)
 
   maybe_pairs <- dplyr::anti_join(maybe_pairs, true_pairs, by = c("record_id1", "record_id2"))
-  maybe_pairs <- unique(rbind(maybe_pairs, true_pairs_mismatch_doi, year_mismatch_major))
+  maybe_pairs <- unique(rbind(maybe_pairs, true_pairs_mismatch_doi, year_mismatch_major,
+                              true_pairs_doi_bridge))
 
   true_pairs <- true_pairs |>
     dplyr::select(author1, author2, title1, title2, year1, year2,
@@ -406,7 +466,9 @@ process_possible_pairs <- function(maybe_pairs, ordered_citations,
       label1     = ordered_citations$label[id1],
       label2     = ordered_citations$label[id2],
       source1    = ordered_citations$source[id1],
-      source2    = ordered_citations$source[id2]
+      source2    = ordered_citations$source[id2],
+      type1      = if ("type" %in% names(ordered_citations)) ordered_citations$type[id1] else NA_character_,
+      type2      = if ("type" %in% names(ordered_citations)) ordered_citations$type[id2] else NA_character_
     )
 
   if (!is.null(extra_merge_fields)) {
@@ -422,6 +484,7 @@ process_possible_pairs <- function(maybe_pairs, ordered_citations,
         volume1, volume2, volume, journal1, journal2, journal,
         isbn, isbn1, isbn2, doi1, doi2, doi,
         record_id1, record_id2, label1, label2, source1, source2,
+        dplyr::any_of(c("type1", "type2")),
         dplyr::starts_with(paste0(extra_merge_fields))
       )
   } else {
@@ -432,8 +495,16 @@ process_possible_pairs <- function(maybe_pairs, ordered_citations,
         number1, number2, number, pages1, pages2, pages,
         volume1, volume2, volume, journal1, journal2, journal,
         isbn, isbn1, isbn2, doi1, doi2, doi,
-        record_id1, record_id2, label1, label2, source1, source2
+        record_id1, record_id2, label1, label2, source1, source2,
+        dplyr::any_of(c("type1", "type2"))
       )
+  }
+
+  # Seed an editable column so users can choose which document type to keep for
+  # a confirmed manual pair (honored by dedup_citations_add_manual()). When left
+  # blank, the "shared type, else GEN" rule is applied on merge.
+  if (all(c("type1", "type2") %in% names(maybe_pairs))) {
+    maybe_pairs$type_keep <- rep("", nrow(maybe_pairs))
   }
 
   ids <- matched_pairs_with_ids |>
@@ -527,6 +598,9 @@ merge_metadata <- function(matched_pairs_with_ids, extra_merge_fields) {
   }
 
   merge_fields <- c("record_ids", "label", "source", extra_merge_fields)
+  # Preserve every document type in the cluster (joined) so callers can apply
+  # the "shared type, else GEN" rule after merging.
+  if ("type" %in% names(matched_pairs_with_ids)) merge_fields <- c(merge_fields, "type")
 
   paste_unless_blank_or_na <- function(x) {
     if (all(is.na(x)))  return(NA)
@@ -606,7 +680,9 @@ asys_dedup_citations <- function(raw_citations, manual_dedup = TRUE,
         return(res)
       }
 
-      pair_types <- identify_true_matches(pairs)
+      pair_types <- identify_true_matches(
+        pairs, stats::setNames(ordered_citations$doi, ordered_citations$record_id)
+      )
       true_pairs <- pair_types$true_pairs
       shiny::incProgress(0.5)
 
@@ -614,6 +690,11 @@ asys_dedup_citations <- function(raw_citations, manual_dedup = TRUE,
         warning("No duplicates detected!")
         raw_citations$duplicate_id <- raw_citations$record_ids <- raw_citations$record_id
         res$unique <- raw_citations
+        if (manual_dedup) {
+          res$manual_dedup <- process_possible_pairs(
+            pair_types$maybe_pairs, ordered_citations, raw_citations, extra_merge_fields
+          )
+        }
         return(res)
       }
 
@@ -694,13 +775,20 @@ asys_dedup_citations <- function(raw_citations, manual_dedup = TRUE,
       return(res)
     }
 
-    pair_types <- identify_true_matches(pairs)
+    pair_types <- identify_true_matches(
+      pairs, stats::setNames(ordered_citations$doi, ordered_citations$record_id)
+    )
     true_pairs <- pair_types$true_pairs
 
     if (is.null(true_pairs) || length(true_pairs$record_id1) == 0) {
       warning("No duplicates detected!")
       raw_citations$duplicate_id <- raw_citations$record_ids <- raw_citations$record_id
       res$unique <- raw_citations
+      if (manual_dedup) {
+        res$manual_dedup <- process_possible_pairs(
+          pair_types$maybe_pairs, ordered_citations, raw_citations, extra_merge_fields
+        )
+      }
       return(res)
     }
 
@@ -756,8 +844,12 @@ asys_dedup_citations_add_manual <- function(unique_citations, merge_citations = 
     }
   }
 
+  # Sets returned when nothing merged automatically still carry record_id and the
+  # input column types; merged records are all character
   unique_citations <- unique_citations |>
-    dplyr::rename(record_id = duplicate_id)
+    dplyr::select(-dplyr::any_of("record_id")) |>
+    dplyr::rename(record_id = duplicate_id) |>
+    dplyr::mutate(dplyr::across(dplyr::everything(), as.character))
 
   # Only reprocess records actually involved in the new manual pairs.
   # Unaffected records are already in their final merged state and can be

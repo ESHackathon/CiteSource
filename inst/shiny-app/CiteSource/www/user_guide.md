@@ -60,6 +60,8 @@ Navigate to the **Deduplicate** tab and click **Find duplicates**.
 
 CiteSource compares metadata fields (DOI, title, authors, journal, year, volume, pages) to identify duplicates both *within* each source file (internal deduplication → *distinct* records) and *across* all uploaded files (external deduplication → *unique* records). When duplicates are merged, all `cite_source`, `cite_label`, and `cite_string` tags from every copy are preserved on the single merged record.
 
+Records with different DOIs, such as Part I and Part II of a study, are never merged automatically. If they look alike, they are flagged for manual review instead.
+
 Once complete, a summary card shows:
 
 - Total records uploaded, duplicates removed, and unique citations remaining
@@ -81,12 +83,12 @@ Once complete, a summary card shows:
 
 If the summary card flags pairs for review, switch to the **Manual deduplication** sub-tab.
 
-The default **Card View** shows each potential pair side-by-side with color-coded field comparisons: green fields match, amber fields differ, red fields are missing from one record. A similarity badge shows the overall match score. Check the box on pairs that are true duplicates, then click **Remove Selected Duplicates**. When you're done — or if no review is needed — click **Go to Visualisations**.
+The default **Card View** shows each potential pair side-by-side with color-coded field comparisons: green fields match, amber fields differ, red fields are missing from one record. A similarity badge shows the overall match score. For each pair, click **Duplicate** to select it for merging, **Not Duplicate** to clear it from the list, or **Skip** to leave it for later. **Undo Not Duplicate** brings back the last pair you cleared. Click **Remove Selected Duplicates** to merge the pairs you selected. When you're done — or if no review is needed — click **Go to Visualisations**.
 
 <details>
 <summary><strong>Switching to Table View</strong></summary>
 
-> Open the **Options & Filters** accordion to switch to Table View, which lists all pairs in a sortable table. Useful for quickly scanning a large number of flagged pairs. Click rows to select duplicates, then click **Remove additional duplicates**.
+> Open the **Options & Filters** accordion to switch to Table View, which lists all pairs in a sortable table. Useful for quickly scanning a large number of flagged pairs. Click rows to select them, then click **Remove Selected Duplicates** to merge them or **Mark Selected as Not Duplicates** to clear them from the list.
 
 </details>
 
@@ -100,7 +102,7 @@ The default **Card View** shows each potential pair side-by-side with color-code
 <details>
 <summary><strong>Finishing manual review later</strong></summary>
 
-> You don't have to complete manual review in one sitting. On the **Export** tab, download both the **Citations** file and the **Candidate Pairs (CSV)** (see Step 6). Later, re-upload the citations file *and* the candidate-pairs file together (Step 1); the flagged pairs reappear here so you can finish reviewing them. When you export again with no pairs left pending, the file is marked as having manual deduplication complete.
+> You don't have to complete manual review in one sitting. On the **Export** tab, download both the **Citations** file and the **Candidate Pairs (CSV)** (see Step 6). The candidate file only holds pairs you haven't decided on yet, including skipped ones; merged pairs and pairs marked Not Duplicate are left out. Later, re-upload the citations file *and* the candidate-pairs file together (Step 1); the remaining pairs reappear here so you can finish reviewing them. When you export again with no pairs left pending, the file is marked as having manual deduplication complete.
 
 </details>
 
