@@ -117,10 +117,13 @@ resolve_type_column <- function(citations) {
 #' @param confirmed_manual_pairs Optional dataframe of manual pairs the user
 #'   confirmed as duplicates. Typically a subset of `dedup_result$manual_dedup`.
 #'   If a `result` column is present, only rows where `result == "match"` are
-#'   included.
+#'   included. Optional `relationship` (e.g. "Different versions"), `note`,
+#'   `preferred_record_id` and `field_preferences` describe the review decision.
 #' @return Tibble with columns `method`, `record_id1`, `record_id2`, and the
 #'   common bibliographic fields (`title1/2`, `author1/2`, `year1/2`,
-#'   `journal1/2`, `doi1/2`) when available.
+#'   `journal1/2`, `doi1/2`), group IDs (`group_id1/2`) and review fields
+#'   when available. In the Shiny log, A corresponds to record 1 and B to
+#'   record 2. `field_preferences` records field selections as JSON.
 #'
 #' @examples
 #' examplecitations_path <- system.file("extdata", "examplecitations.rds",
@@ -136,7 +139,8 @@ dedup_log <- function(dedup_result, confirmed_manual_pairs = NULL) {
   log_cols <- c("record_id1", "record_id2",
                 "title1", "title2", "author1", "author2",
                 "year1", "year2", "journal1", "journal2",
-                "doi1", "doi2")
+                "doi1", "doi2", "duplicate_id.x", "duplicate_id.y",
+                "relationship", "note", "preferred_record_id", "field_preferences")
 
   pad_cols <- function(df) {
     if (is.null(df) || nrow(df) == 0) {
@@ -157,21 +161,23 @@ dedup_log <- function(dedup_result, confirmed_manual_pairs = NULL) {
   }
 
   auto <- pad_cols(dedup_result$auto_pairs)
-  if (nrow(auto) > 0) auto$method <- "auto"
+  auto$method <- rep("auto", nrow(auto))
 
   manual <- confirmed_manual_pairs
   if (!is.null(manual) && "result" %in% names(manual)) {
-    manual <- manual[manual$result == "match", , drop = FALSE]
+    manual <- manual[manual$result %in% "match", , drop = FALSE]
   }
-  if (!is.null(manual) && "record_id1" %in% names(manual)) {
+  if (!is.null(manual) && ("record_id1" %in% names(manual) ||
+                          all(c("duplicate_id.x", "duplicate_id.y") %in% names(manual)))) {
     manual <- pad_cols(manual)
   } else {
     manual <- pad_cols(NULL)
   }
-  if (nrow(manual) > 0) manual$method <- "manual"
+  manual$method <- rep("manual", nrow(manual))
 
   out <- dplyr::bind_rows(auto, manual)
-  if (nrow(out) > 0) out <- out[, c("method", log_cols), drop = FALSE]
+  out <- out[, c("method", log_cols), drop = FALSE]
+  names(out)[match(c("duplicate_id.x", "duplicate_id.y"), names(out))] <- c("group_id1", "group_id2")
   tibble::as_tibble(out)
 }
 

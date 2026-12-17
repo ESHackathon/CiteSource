@@ -411,9 +411,9 @@ ui <- shiny::navbarPage("CiteSource",
                                 style = "text-align: right; margin-bottom: 15px;",
                                 shinyWidgets::actionBttn(
                                   inputId = "manualdedupsubmit",
-                                  label = "Remove Selected Duplicates",
+                                  label = "Merge Selected Pairs",
                                   style = "jelly",
-                                  icon = shiny::icon("trash"),
+                                  icon = shiny::icon("object-group"),
                                   color = "primary",
                                   size = "sm"
                                 ) %>% htmltools::tagAppendAttributes(style = "background-color: #23395B; margin-right: 10px;"),
@@ -517,6 +517,7 @@ ui <- shiny::navbarPage("CiteSource",
                               # Table View output
                               shiny::conditionalPanel(
                                 condition = "input.dedup_view_mode == 'table'",
+                                shiny::uiOutput("table_review_details"),
                                 DT::DTOutput("manual_dedup_dt"),
                                 tags$style(HTML(".table.dataTable tbody td.active, .table.dataTable tbody tr.active td {
             background-color: #CBF7ED!important; color: black!important}"))
@@ -843,15 +844,16 @@ ui <- shiny::navbarPage("CiteSource",
                                       shiny::tags$strong("Dedup provenance log",
                                         style="font-size:0.88em;display:block;margin-bottom:4px;"),
                                       shiny::p(
-                                        "CSV of every merged duplicate pair, flagged as automated or manual.",
+                                        "Automated and manual merges in this session, including reviewer notes and field choices. Download before starting a new session.",
                                         style="color:#6c757d;font-size:0.82em;margin-bottom:8px;"),
+                                      shiny::uiOutput("review_log_summary"),
                                       shiny::downloadButton("downloadDedupLog", "Dedup Log (CSV)",
                                         style="margin-bottom:4px;"),
                                       shiny::tags$hr(style="margin:14px 0 10px 0;"),
                                       shiny::tags$strong("Manual review candidates",
                                         style="font-size:0.88em;display:block;margin-bottom:4px;"),
                                       shiny::p(
-                                        "CSV of unresolved candidate pairs. Re-upload it together with the citations CSV to finish manual deduplication later.",
+                                        "Unresolved pairs and saved review details. Re-upload with the full citations CSV to resume review.",
                                         style="color:#6c757d;font-size:0.82em;margin-bottom:8px;"),
                                       shiny::downloadButton("downloadCandidates", "Candidate Pairs (CSV)",
                                         style="margin-bottom:4px;")
@@ -932,6 +934,7 @@ server <- function(input, output, session) {
   rv$selected_pairs_card <- integer(0)
   rv$current_pair_index  <- 1L
   rv$field_preferences   <- list()
+  rv$reviews <- list()
   rv$not_duplicate_batches <- list()  # one data frame per "not duplicate" action, for Undo
 
   # ---- Workflow stepper ----
@@ -1336,6 +1339,14 @@ server <- function(input, output, session) {
           cand$result <- NULL
           rv$pairs_to_check     <- cand
           reset_review_state()
+          if ("field_preferences" %in% names(cand)) {
+            for (index in which(!is.na(cand$field_preferences) & nzchar(cand$field_preferences))) {
+              prefs <- tryCatch(jsonlite::fromJSON(cand$field_preferences[index]), error = function(error) NULL)
+              if (is.list(prefs) && all(names(prefs) %in% review_fields) &&
+                  all(vapply(prefs, function(value) identical(value, "A") || identical(value, "B"), logical(1))))
+                rv$field_preferences[[as.character(index)]] <- prefs
+            }
+          }
           n_candidates_imported <- nrow(cand)
         } else if (ext %in% c("ris", "csv")) {
           rv$latest_unique <- if (ext == "ris") reimport_ris(path) else reimport_csv(path)
@@ -1734,9 +1745,110 @@ server <- function(input, output, session) {
   # --- Card view helpers ---
 
   # Called while the card renders, so it must not write to rv
+  review_fields <- c("title", "author", "year", "journal", "doi", "pages", "volume", "number", "abstract", "type")
+
+  review_key <- function(pair) {
+    first <- pair[["record_id1"]]
+    second <- pair[["record_id2"]]
+    if (is.null(first) || is.null(second) || is.na(first) || is.na(second))
+      return(paste("group", pair$duplicate_id.x, pair$duplicate_id.y, sep = ":"))
+    paste(first, second, sep = ":")
+  }
+
+  review_for <- function(pair) {
+    saved <- rv$reviews[[review_key(pair)]]
+    if (!is.null(saved)) return(saved)
+    value <- function(name, fallback = "") {
+      text <- pair[[name]]
+      if (is.null(text) || is.na(text) || !nzchar(text)) fallback else as.character(text)
+    }
+        preferred <- value("preferred_record_id")
+        if (!preferred %in% c(pair[["record_id1"]], pair[["record_id2"]])) preferred <- ""
+        list(relationship = value("relationship", "Duplicate record"), note = value("note"),
+          preferred_record_id = preferred)
+  }
+
+  review_action <- function(pair, id) {
+    review <- review_for(pair)
+    shiny::div(style = "display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:10px 0;",
+      shiny::actionButton(id, "Review details", icon = shiny::icon("pen")),
+      if (review$relationship != "Duplicate record" || nzchar(review$note) || nzchar(review$preferred_record_id))
+        shiny::strong(review$relationship),
+      if (nzchar(review$preferred_record_id)) paste("Prefer record", if (review$preferred_record_id == pair$record_id1) "A" else "B"),
+      if (nzchar(review$note)) shiny::span(style = "overflow-wrap:anywhere;", review$note))
+  }
+
+  output$table_review_details <- shiny::renderUI({
+    rows <- input$manual_dedup_dt_rows_selected
+    if (length(rows) == 1 && rows %in% seq_len(nrow(rv$pairs_to_check)))
+      review_action(rv$pairs_to_check[rows, ], "edit_table_review")
+  })
+
+  edit_review <- function(index) {
+    shiny::req(length(index) == 1, index %in% seq_len(nrow(rv$pairs_to_check)))
+    pair <- rv$pairs_to_check[index, ]
+    rv$editing_pair <- review_key(pair)
+    review <- review_for(pair)
+    choices <- "auto"
+    labels <- list("Merge by field")
+    for (side in 1:2) {
+      id <- pair[[paste0("record_id", side)]]
+      if (is.null(id) || is.na(id) || !nzchar(id)) next
+      title <- pair[[paste0("title", side)]]
+      metadata <- c(pair[[paste0("year", side)]], pair[[paste0("journal", side)]], pair[[paste0("doi", side)]])
+      labels[[length(labels) + 1L]] <- shiny::tagList(
+        shiny::strong(paste("Record", LETTERS[side])), if (!is.null(title) && !is.na(title)) paste(":", title),
+        shiny::span(style = "display:block;color:#475569;", paste(metadata[!is.na(metadata) & nzchar(metadata)], collapse = " | ")))
+      choices <- c(choices, as.character(id))
+    }
+    shiny::showModal(shiny::modalDialog(title = "Review details",
+      shiny::radioButtons("review_relationship", "Relationship",
+        c("Duplicate record", "Different versions", "Other"), selected = review$relationship, inline = TRUE, width = "100%"),
+      shiny::div(style = "overflow-wrap:anywhere;",
+        shiny::radioButtons("review_preferred", "Preferred record", choiceNames = labels, choiceValues = choices, width = "100%",
+          selected = if (review$preferred_record_id %in% choices) review$preferred_record_id else "auto")),
+      shiny::p(style = "color:#475569;", "Use available fields from the preferred record unless you selected a field individually."),
+      shiny::textAreaInput("review_note", "Reviewer note (optional)", value = review$note,
+        placeholder = "e.g. Retain the published article instead of the preprint.", width = "100%", rows = 3),
+      shiny::p(style = "color:#475569;", "Details appear in the dedup log after you merge the pair."),
+      footer = shiny::tagList(shiny::modalButton("Cancel"),
+        shiny::actionButton("save_review", "Save details", class = "btn-primary"))))
+  }
+
+  shiny::observeEvent(input$edit_card_review, edit_review(filtered_pairs()$original_row_index[rv$current_pair_index]))
+  shiny::observeEvent(input$edit_table_review, edit_review(input$manual_dedup_dt_rows_selected))
+  shiny::observeEvent(input$save_review, {
+    shiny::req(rv$editing_pair, input$review_relationship, input$review_preferred)
+    rv$reviews[[rv$editing_pair]] <- list(relationship = input$review_relationship,
+      preferred_record_id = if (input$review_preferred == "auto") "" else input$review_preferred,
+      note = trimws(input$review_note))
+    shiny::removeModal()
+  })
+
+  reviewed_pairs <- function(indices) {
+    pairs <- rv$pairs_to_check[indices, , drop = FALSE]
+    reviews <- lapply(seq_len(nrow(pairs)), function(index) review_for(pairs[index, ]))
+    for (name in c("relationship", "note", "preferred_record_id"))
+      pairs[[name]] <- vapply(reviews, `[[`, character(1), name)
+    pairs
+  }
+
   get_pair_preferences <- function(pair_row_idx) {
     prefs <- rv$field_preferences[[as.character(pair_row_idx)]]
-    if (is.null(prefs)) list() else prefs
+    if (is.null(prefs)) prefs <- list()
+    pair <- rv$pairs_to_check[pair_row_idx, ]
+    preferred <- review_for(pair)$preferred_record_id
+    if (nzchar(preferred)) {
+      side <- match(preferred, c(pair$record_id1, pair$record_id2))
+      if (!is.na(side)) {
+        for (field in review_fields) {
+          value <- pair[[paste0(field, side)]]
+          if (is.null(prefs[[field]]) && !is.null(value) && !is.na(value) && nzchar(trimws(value)))
+            prefs[[field]] <- LETTERS[side]
+        }
+      }
+    }
+    prefs
   }
 
   set_field_preference <- function(pair_row_idx, field, preference) {
@@ -1752,6 +1864,8 @@ server <- function(input, output, session) {
 
   # Called whenever a new set of candidate pairs is loaded
   reset_review_state <- function() {
+    rv$reviews <- list()
+    rv$editing_pair <- NULL
     rv$selected_pairs_card   <- integer(0)
     rv$current_pair_index    <- 1L
     rv$field_preferences     <- list()
@@ -1854,7 +1968,7 @@ server <- function(input, output, session) {
       show_toastr("Oops!", "You haven't selected any duplicate pairs to remove.", type = "error")
       return()
     }
-    new_removed <- rv$pairs_to_check[selected_indices, ]
+    new_removed <- reviewed_pairs(selected_indices)
     new_removed$field_preferences <- NA_character_
     if (!"type_keep" %in% names(new_removed)) new_removed$type_keep <- ""
     for (i in seq_len(nrow(new_removed))) {
@@ -1892,7 +2006,7 @@ server <- function(input, output, session) {
     repeats <- which(!is.na(pending) & (duplicated(pending) | pending %in% rejected))
     if (length(repeats) > 0) drop_pending_pairs(repeats)
     show_toastr("Manual deduplication complete",
-                paste("Removed", nrow(new_removed), "duplicate pair(s)."), type = "success")
+                paste("Pairs merged:", nrow(new_removed)), type = "success")
   })
   observe({
     all_cols <- names(rv$pairs_to_check)
@@ -1979,9 +2093,7 @@ server <- function(input, output, session) {
   }
 
   build_field_with_preference <- function(field, val1, val2, comparison, is_record_a, pair_row_idx) {
-    selectable <- c("author","abstract","title","journal",
-                    "year","pages","volume","doi","number","type")
-    is_sel     <- field %in% selectable && comparison$status %in% c("different","missing")
+    is_sel     <- field %in% review_fields && comparison$status %in% c("different","missing")
     prefs      <- get_pair_preferences(pair_row_idx)
     cur_pref   <- prefs[[field]]
     is_preferred <- !is.null(cur_pref) && length(cur_pref) > 0 &&
@@ -2016,7 +2128,7 @@ server <- function(input, output, session) {
             label = shiny::tagList(shiny::icon("check"), if (is_preferred) "Selected" else "Use This"),
             class = paste0("btn-field-preference", if (is_preferred) " selected" else ""),
             style = btn_style, size = "sm"),
-          if (show_badge && is_default)
+          if (show_badge && is_default && is.null(cur_pref))
             shiny::tags$span(class="default-indicator", style="margin-left:6px;",
                              shiny::icon("star"), "Default")
         )
@@ -2145,7 +2257,7 @@ server <- function(input, output, session) {
     similarity   <- pair$similarity_score
     sim_class    <- if (similarity >= 80) "dedup-similarity-high" else
                     if (similarity >= 50) "dedup-similarity-medium" else "dedup-similarity-low"
-    fields_show  <- c("title","author","year","journal","doi","pages","volume","abstract","source","label","type")
+    fields_show  <- c("title","author","year","journal","doi","pages","volume","number","abstract","source","label","type")
     pair_row_idx <- if ("original_row_index" %in% names(pair)) pair$original_row_index else rv$current_pair_index
     is_selected  <- isTRUE(pair_row_idx %in% rv$selected_pairs_card)
 
@@ -2187,6 +2299,7 @@ server <- function(input, output, session) {
           ))
         )
       ),
+      review_action(pair, "edit_card_review"),
       # Similarity badge
       shiny::div(class=paste("dedup-similarity-badge", sim_class),
                  paste("Similarity:", similarity, "%")),
@@ -3289,6 +3402,13 @@ server <- function(input, output, session) {
     )
   })
 
+  output$review_log_summary <- shiny::renderUI({
+    log <- dedup_log_data()
+    manual <- log[log$method == "manual", , drop = FALSE]
+    if (nrow(manual)) shiny::p(sprintf("Manual pairs: %d | Different versions: %d",
+      nrow(manual), sum(manual$relationship == "Different versions", na.rm = TRUE)))
+  })
+
   output$downloadDedupLog <- shiny::downloadHandler(
     filename = function() paste0("dedup-log-", Sys.Date(), ".csv"),
     content  = function(file) {
@@ -3315,7 +3435,12 @@ server <- function(input, output, session) {
           file, row.names = FALSE
         )
       } else {
-        export_dedup_candidates(pairs, file)
+        pending <- reviewed_pairs(seq_len(nrow(pairs)))
+        pending$field_preferences <- vapply(seq_len(nrow(pending)), function(index) {
+          prefs <- rv$field_preferences[[as.character(index)]]
+          if (length(prefs)) as.character(jsonlite::toJSON(prefs, auto_unbox = TRUE)) else ""
+        }, character(1))
+        export_dedup_candidates(pending, file)
       }
     }
   )

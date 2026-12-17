@@ -1,3 +1,14 @@
+# CiteSource (development version)
+
+- Manual review in Shiny now supports different versions of a paper (#270).
+  Open **Review details** on a card or for one selected table row to classify
+  the pair, prefer a record and add a note. Individual field choices override
+  the preferred record. Only merge versions when your protocol allows it.
+  **Export > Dedup Log (CSV)** records this session's merged pairs, including
+  both original DOIs, reviewer notes and choices. Download the log before
+  restarting. **Candidate Pairs (CSV)** preserves unresolved review details
+  for reimport with the full citations CSV.
+
 # CiteSource 1.1.0
 
 ## New features

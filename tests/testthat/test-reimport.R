@@ -57,6 +57,17 @@ test_that("candidate pairs round-trip and seed a result column", {
   expect_error(reimport_dedup_candidates(bad), "duplicate_id")
 })
 
+test_that("dedup logs keep review details only for confirmed manual pairs", {
+  pairs <- data.frame(duplicate_id.x = "01", duplicate_id.y = "02",
+                      result = c("match", "no_match", NA), relationship = "Different versions",
+                      note = "Keep journal article", preferred_record_id = "02")
+  log <- dedup_log(list(auto_pairs = data.frame(record_id1 = 3, record_id2 = 4)), pairs)
+  expect_identical(log$method, c("auto", "manual"))
+  expect_identical(log$note, c(NA_character_, "Keep journal article"))
+  expect_identical(log$group_id2, c(NA_character_, "02"))
+  expect_identical(names(dedup_log(list())), names(log))
+})
+
 test_that("manual pairs can be merged into a reimported (auto-deduped) set", {
   auto <- suppressWarnings(suppressMessages(dedup_citations(example_citations())))
   f <- tempfile(fileext = ".csv")

@@ -13,12 +13,15 @@ dedup_log(dedup_result, confirmed_manual_pairs = NULL)
 \item{confirmed_manual_pairs}{Optional dataframe of manual pairs the user
 confirmed as duplicates. Typically a subset of \code{dedup_result$manual_dedup}.
 If a \code{result} column is present, only rows where \code{result == "match"} are
-included.}
+included. Optional \code{relationship} (e.g. "Different versions"), \code{note},
+\code{preferred_record_id} and \code{field_preferences} describe the review decision.}
 }
 \value{
 Tibble with columns \code{method}, \code{record_id1}, \code{record_id2}, and the
 common bibliographic fields (\code{title1/2}, \code{author1/2}, \code{year1/2},
-\code{journal1/2}, \code{doi1/2}) when available.
+\code{journal1/2}, \code{doi1/2}), group IDs (\code{group_id1/2}) and review fields
+when available. In the Shiny log, A corresponds to record 1 and B to
+record 2. \code{field_preferences} records field selections as JSON.
 }
 \description{
 Combines automatically merged pairs and user-confirmed manual pairs into a
