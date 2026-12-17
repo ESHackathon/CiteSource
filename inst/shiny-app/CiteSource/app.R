@@ -1745,7 +1745,7 @@ server <- function(input, output, session) {
   # --- Card view helpers ---
 
   # Called while the card renders, so it must not write to rv
-  review_fields <- c("title", "author", "year", "journal", "doi", "pages", "volume", "number", "abstract", "type")
+  review_fields <- c("title", "author", "year", "journal", "doi", "isbn", "pages", "volume", "number", "abstract", "type")
 
   review_key <- function(pair) {
     first <- pair[["record_id1"]]
@@ -1953,6 +1953,11 @@ server <- function(input, output, session) {
               new_val <- pair[[source_col]]
               if (is.null(new_val) || length(new_val) == 0) new_val <- NA
               merged_data[target_row, field] <- new_val
+              if (field == "isbn" && "issn" %in% names(original_unique)) {
+                group <- if (prefs[[field]] == "A") pair$duplicate_id.x else pair$duplicate_id.y
+                source_row <- match(group, original_unique$duplicate_id)
+                if (!is.na(source_row)) merged_data[target_row, "issn"] <- original_unique$issn[source_row]
+              }
             }
           }
         }

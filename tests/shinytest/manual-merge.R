@@ -59,6 +59,9 @@ testServer(app$server, {
   rv$pairs_to_check <- review$manual_dedup
   reset_review_state()
   row <- which(rv$pairs_to_check$record_id1 == "1001" & rv$pairs_to_check$record_id2 == "1003")
+  rv$pairs_to_check$isbn2[row] <- "9780306406157"
+  rv$latest_unique$isbn[rv$latest_unique$duplicate_id == "1003"] <- "9780306406157"
+  rv$latest_unique$issn[rv$latest_unique$duplicate_id == "1003"] <- "1234-5679"
   session$setInputs(manual_dedup_dt_rows_selected = row, edit_table_review = 1)
   note <- 'Keep the published version, per "Methods".'
   session$setInputs(review_relationship = "Different versions", review_preferred = "1003",
@@ -71,6 +74,10 @@ testServer(app$server, {
   stopifnot(identical(get_pair_preferences(row)$title, "A"), identical(get_pair_preferences(row)$doi, "B"))
   session$setInputs(manual_dedup_dt_rows_selected = row, manualdedupsubmit = 1)
   log <- read.csv(output$downloadDedupLog, colClasses = "character")
+  exported <- read.csv(output$downloadCsv, colClasses = "character")
+  retained <- exported[exported$doi %in% records$doi[3], ]
+  stopifnot(nrow(retained) == 1L, identical(retained$isbn, "9780306406157"),
+            identical(retained$issn, "1234-5679"), identical(jsonlite::fromJSON(log$field_preferences)$isbn, "B"))
   stopifnot(nrow(log) == 1L, log$relationship == "Different versions", log$note == note,
             log$preferred_record_id == "1003", log$doi1 == records$doi[1], log$doi2 == records$doi[3],
             !"duplicate_id.x" %in% names(log), nrow(rv$latest_unique) == 2L,
